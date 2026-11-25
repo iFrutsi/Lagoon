@@ -916,7 +916,52 @@ public partial class MainWindow : Window
         if (_tick.Interval != interval) _tick.Interval = interval;
         if (needed && !_tick.IsEnabled) _tick.Start();
         else if (!needed && _tick.IsEnabled) _tick.Stop();
+        StayAwakeForTimer();
     }
+
+    // ------------------------------------------------------------------ timer vs sleep
+
+    bool _stayingAwake;
+    DateTime _wakeSetFor;
+    Microsoft.Win32.SafeHandles.SafeWaitHandle? _wakeTimer;
+
+    /// <summary>While a timer counts down the laptop doesn't fall asleep by itself (the screen may still
+    /// turn off), so the alarm can ring. If it sleeps anyway (lid closed, sleep button), Windows is
+    /// asked to wake it when the timer ends. Both are dropped as soon as the timer stops.</summary>
+    void StayAwakeForTimer()
+    {
+        bool want = _focusRunning;
+        if (want != _stayingAwake)
+        {
+            _stayingAwake = want;
+            SetThreadExecutionState(want ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+            Log.Write(want ? "timer: keeping the PC awake" : "timer: PC may sleep again");
+        }
+        if (want && _focusEnd != _wakeSetFor)
+        {
+            _wakeSetFor = _focusEnd;
+            try
+            {
+                _wakeTimer ??= CreateWaitableTimer(IntPtr.Zero, true, null);
+                long due = _focusEnd.ToUniversalTime().ToFileTimeUtc(); // absolute time
+                SetWaitableTimer(_wakeTimer, ref due, 0, IntPtr.Zero, IntPtr.Zero, true /*wake the PC*/);
+            }
+            catch (Exception ex) { Log.Write("timer wake: " + ex.Message); }
+        }
+        else if (!want && _wakeSetFor != default)
+        {
+            _wakeSetFor = default;
+            if (_wakeTimer != null) CancelWaitableTimer(_wakeTimer);
+        }
+    }
+
+    const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x00000001;
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateWaitableTimer(IntPtr attributes, bool manualReset, string? name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetWaitableTimer(Microsoft.Win32.SafeHandles.SafeWaitHandle timer, ref long dueTime, int period, IntPtr completion, IntPtr arg, bool resume);
+    [DllImport("kernel32.dll")] static extern bool CancelWaitableTimer(Microsoft.Win32.SafeHandles.SafeWaitHandle timer);
 
     void OnTick()
     {
@@ -927,6 +972,7 @@ public partial class MainWindow : Window
             _focusLeft = _focusEnd - DateTime.Now;
             if (_focusLeft <= TimeSpan.Zero) FocusFinished();
             UpdateFocusUi();
+            StayAwakeForTimer(); // the end time can move (‹ › while running): re-aim the wake-up
         }
         if (_swRunning) UpdateStopwatchUi();
         if (_mode == Mode.Expanded)
