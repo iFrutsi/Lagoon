@@ -288,6 +288,7 @@ public partial class DockWindow : Window
     {
         if (tuck == _tucked) return;
         _tucked = tuck;
+        if (!tuck) _net.Refresh(); // coming up: make sure the Wi-Fi icon is current
         double s = 1; // DIPs
         var a = new DoubleAnimation(tuck ? (BarH + BarBottom + 6) * s : 0, TimeSpan.FromMilliseconds(tuck ? 220 : 260))
         {

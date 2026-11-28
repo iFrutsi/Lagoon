@@ -43,19 +43,38 @@ public sealed class NetStatus : IDisposable
 
     void OnStatusChanged(object? sender) => Poke();
 
-    /// <summary>Events come in bursts (connecting fires several): read once they settle.</summary>
-    void Poke() { if (!_disposed) _settle.Change(600, Timeout.Infinite); }
+    /// <summary>Events come in bursts (connecting fires several): read once they settle, and once
+    /// more a few seconds later (Windows finishes connecting / checking the internet after the burst).</summary>
+    void Poke()
+    {
+        if (_disposed) return;
+        _again = true;
+        _settle.Change(600, Timeout.Infinite);
+    }
+
+    /// <summary>Read again now (the dock came up): catches anything an event missed.</summary>
+    public void Refresh() { if (!_disposed) _settle.Change(50, Timeout.Infinite); }
+
+    bool _again, _shown;
+    readonly object _readLock = new();
 
     void Read()
     {
         if (_disposed) return;
-        var (kind, bars, name) = Compute();
-        if (kind == Kind && bars == Bars && name == Name) return;
-        Kind = kind; Bars = bars; Name = name;
-        Changed?.Invoke();
+        bool changed;
+        lock (_readLock)
+        {
+            var (kind, bars, name) = Compute(_wlan);
+            changed = !_shown || kind != Kind || bars != Bars || name != Name; // the first read always shows
+            Log.Write($"net: {kind} bars={bars}{(changed ? " (changed)" : "")}");
+            Kind = kind; Bars = bars; Name = name;
+            _shown = true;
+        }
+        if (changed) Changed?.Invoke();
+        if (_again) { _again = false; _settle.Change(3000, Timeout.Infinite); }
     }
 
-    static (NetKind, int, string?) Compute()
+    static (NetKind, int, string?) Compute(IntPtr wlan)
     {
         try
         {
@@ -71,9 +90,11 @@ public sealed class NetStatus : IDisposable
             internet = p.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess;
             if (p.IsWlanConnectionProfile)
             {
-                // Windows' own 0-5 bars -> our 1-4 (5 and 4 both full, like the taskbar)
-                int raw = p.GetSignalBars() ?? 5;
-                int bars = raw >= 4 ? 4 : Math.Max(1, raw);
+                // the signal straight from the Wi-Fi adapter (Windows' own bar count can lag behind);
+                // that one is only the fallback
+                int bars;
+                if (SignalQuality(wlan) is int q) bars = q >= 75 ? 4 : q >= 50 ? 3 : q >= 25 ? 2 : 1;
+                else { int raw = p.GetSignalBars() ?? 4; bars = raw >= 4 ? 4 : Math.Max(1, raw); }
                 var ssid = p.WlanConnectionProfileDetails?.GetConnectedSsid();
                 return (internet ? NetKind.Wifi : NetKind.WifiNoInternet, bars, string.IsNullOrWhiteSpace(ssid) ? p.ProfileName : ssid);
             }
@@ -95,6 +116,41 @@ public sealed class NetStatus : IDisposable
         }
         _settle.Dispose();
     }
+
+    /// <summary>Signal quality 0-100 of the connected Wi-Fi adapter, or null.</summary>
+    static int? SignalQuality(IntPtr wlan)
+    {
+        if (wlan == IntPtr.Zero) return null;
+        IntPtr list = IntPtr.Zero;
+        try
+        {
+            if (WlanEnumInterfaces(wlan, IntPtr.Zero, out list) != 0) return null;
+            // WLAN_INTERFACE_INFO_LIST: count, index, then items of GUID(16) + name WCHAR[256] + state(4)
+            int count = Marshal.ReadInt32(list);
+            for (int i = 0; i < count; i++)
+            {
+                var item = list + 8 + i * 532;
+                if (Marshal.ReadInt32(item, 16 + 512) != 1 /*wlan_interface_state_connected*/) continue;
+                var guid = Marshal.PtrToStructure<Guid>(item);
+                if (WlanQueryInterface(wlan, ref guid, 7 /*current_connection*/, IntPtr.Zero, out _, out var data, out _) != 0) continue;
+                try
+                {
+                    // WLAN_CONNECTION_ATTRIBUTES: state, mode, profile WCHAR[256], then the association
+                    // attributes: SSID(36), BSS type(4), BSSID(6)+pad(2), PHY type(4), PHY index(4), quality
+                    return Math.Clamp(Marshal.ReadInt32(data, 576), 0, 100);
+                }
+                finally { WlanFreeMemory(data); }
+            }
+        }
+        catch { }
+        finally { if (list != IntPtr.Zero) WlanFreeMemory(list); }
+        return null;
+    }
+
+    [DllImport("wlanapi.dll")] static extern int WlanEnumInterfaces(IntPtr handle, IntPtr reserved, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern int WlanQueryInterface(IntPtr handle, ref Guid iface, int opcode, IntPtr reserved,
+        out int dataSize, out IntPtr data, out int valueType);
+    [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr memory);
 
     delegate void WlanCallback(IntPtr data, IntPtr context);
     [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(uint clientVersion, IntPtr reserved, out uint negotiated, out IntPtr handle);
