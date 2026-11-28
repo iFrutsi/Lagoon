@@ -508,6 +508,7 @@ public partial class MainWindow : Window
         // never leave the taskbar hidden after we quit (re-applied on next start) - except when Windows
         // itself is shutting down: then it stays hidden, so the next boot doesn't flash the old taskbar
         if (!App.WindowsShuttingDown) RestoreTaskbar();
+        BatterySaver.ReleaseForcedOff(_settings); // battery saver: your own automatic level again
         _agents.Dispose();
         _clips.Detach(new WindowInteropHelper(this).Handle);
         _context?.Dispose();

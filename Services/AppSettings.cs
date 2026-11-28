@@ -41,6 +41,8 @@ public sealed class AppSettings
     /// <summary>Battery saver's "turn on at" charge levels before the Control Center tile switched it on (null = untouched).</summary>
     public int? SaverThresholdRestoreTo { get; set; }
     public int? SaverThresholdRestoreToAC { get; set; }
+    /// <summary>Battery saver Lagoon forced: "on", "off", or null (Windows decides).</summary>
+    public string? SaverForced { get; set; }
 
     public sealed class TodoItem
     {

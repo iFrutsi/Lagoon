@@ -139,6 +139,7 @@ public partial class MainWindow
         {
             _lowWarned = 0;
             _fullToldThisCharge = p >= 100;
+            if (!_fakePower) BatterySaver.ReleaseForcedOff(_settings); // charging: your automatic level is back
             Alert("", $"Charging · {p}%", AlertGreen);
             if (p < 100) AddChargeEstimate($"Charging · {p}%");
         }

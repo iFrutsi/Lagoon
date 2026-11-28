@@ -202,6 +202,11 @@ public partial class DockWindow : Window
         if (StayUp) return;
         bool inTheWay = ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
+        if (_tucked && !(inTheWay || fullscreen))
+        {
+            var fgc = new StringBuilder(64); GetClassName(GetForegroundWindow(), fgc, 64);
+            Log.Write($"dock: shown, nothing in the way (front: {fgc})");
+        }
         Tuck(inTheWay || fullscreen);
         // the home handle lets touch bring the dock back; not over fullscreen video/games
         Handle.Visibility = _tucked && !fullscreen ? Visibility.Visible : Visibility.Collapsed;
@@ -262,6 +267,8 @@ public partial class DockWindow : Window
     void Peek(bool touch)
     {
         if (_peeking && !touch) return;
+        GetCursorPos(out var at);
+        Log.Write($"dock: peek (touch={touch}, pointer {at.x},{at.y}, tucked={_tucked})");
         // fullscreen video/game: the bottom edge belongs to it (YouTube's seek bar lives there)
         ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;

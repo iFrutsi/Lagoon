@@ -191,9 +191,14 @@ public static class TaskbarHider
         // Explorer slid the auto-hidden taskbar up on its own: the pointer hit the bottom edge, or (touch)
         // a swipe up from the bottom. Hide it, and let the dock take its place.
         bool forStart = DateTime.Now < _startGraceUntil || StartIsOpen();
+        GetCursorPos(out var cur);
+        Log.Write($"taskbar shown by Explorer (start={forStart}, pointer {cur.X},{cur.Y})");
         EnforceHidden();
         if (!forStart) EdgeRevealed?.Invoke();
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct CursorPoint { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorPoint p);
 
     /// <summary>The user asked for the taskbar (bottom edge / swipe up): show the dock instead.</summary>
     public static event Action? EdgeRevealed;

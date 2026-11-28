@@ -30,6 +30,14 @@ public partial class App : Application
             Environment.Exit(0);
             return;
         }
+        // dev: NOTCHAPP_SAVERTEST=on|off switches battery saver the way the dock tile does, then quits
+        if (Environment.GetEnvironmentVariable("NOTCHAPP_SAVERTEST") is "on" or "off")
+        {
+            var s = Services.AppSettings.Load();
+            Services.BatterySaver.Set(Environment.GetEnvironmentVariable("NOTCHAPP_SAVERTEST") == "on", s);
+            Environment.Exit(0);
+            return;
+        }
         if (e.Args.Contains("--enable-startup"))
         {
             try { Services.AppSettings.StartWithWindows = true; } catch { }
