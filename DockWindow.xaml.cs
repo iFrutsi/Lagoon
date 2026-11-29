@@ -137,7 +137,19 @@ public partial class DockWindow : Window
         //  dock every time it tucked away - it bounced. The mouse has the bottom edge for that.)
         Handle.PreviewMouseDown += (_, e) => { Peek(touch: true); e.Handled = true; };
         // the pointer reaching the bottom edge (Windows tries to show its taskbar) -> bring up the dock
-        TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() => { if (_tucked) Peek(touch: true); });
+        // Explorer also slides its hidden taskbar up on its own (an app flashing for attention keeps
+        // doing it every few seconds), so only a pointer/finger actually near the bottom counts, and
+        // only if it moved since the last time (a pointer resting low mustn't re-open it on every flash).
+        TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() =>
+        {
+            if (!_tucked) return;
+            GetCursorPos(out var p);
+            double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            if (p.y < GetSystemMetrics(1) - 120 * s) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
+            if (p.x == _lastReveal.x && p.y == _lastReveal.y) { Log.Write("dock: taskbar popped up, pointer hasn't moved: ignored"); return; }
+            _lastReveal = p;
+            Peek(touch: true);
+        });
 
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
 
@@ -259,6 +271,7 @@ public partial class DockWindow : Window
     }
 
     POINT _parked = new() { x = -1, y = -1 };
+    POINT _lastReveal = new() { x = -1, y = -1 }; // pointer when Explorer's pop-up last opened the dock
 
     bool _touchPeek;
 
