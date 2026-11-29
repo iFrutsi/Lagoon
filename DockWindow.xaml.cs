@@ -127,7 +127,14 @@ public partial class DockWindow : Window
         SystemParameters.StaticPropertyChanged += (_, e) => { if (e.PropertyName == nameof(SystemParameters.WorkArea)) Dispatcher.InvokeAsync(Place); };
         _watch.Start();
         _edge.Tick += (_, _) => CheckEdge();
-        _leave.Tick += (_, _) => { _leave.Stop(); if (!IsMouseOver || _touchPeek) EndPeek(); };
+        _leave.Tick += (_, _) =>
+        {
+            _leave.Stop();
+            // a card of the dock is open (Control Center, calendar...), a preview or a drag: stay up while
+            // it's in use (typing a Wi-Fi password takes a while); look again in a moment
+            if (InUse) { _leave.Interval = TimeSpan.FromSeconds(1.5); _leave.Start(); return; }
+            if (!IsMouseOver || _touchPeek) EndPeek();
+        };
         MouseLeave += (_, _) => { if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(700); _leave.Start(); } };
         MouseEnter += (_, _) => { if (!_touchPeek) _leave.Stop(); };
         // any touch on the peeking dock keeps it up a little longer
@@ -197,7 +204,20 @@ public partial class DockWindow : Window
         var p = new DockPopup(kind, screenH - BarBottom - BarH - 10, Controls);
         // if our card can't do it, open Windows' own panel instead
         p.Fallback += () => Keys(VK_LWIN, kind == DockPopup.Kind.Controls ? (byte)'A' : (byte)'N');
-        p.Closed += (_, _) => { if (_popup == p) { _popup = null; _popupTap.Stop(); } };
+        p.Closed += (_, _) =>
+        {
+            if (_popup != p) return;
+            _popup = null;
+            _popupTap.Stop();
+            // the card is closed: the dock may tuck away again (after a moment, or once the mouse leaves)
+            if (_peeking && (_touchPeek || !IsMouseOver))
+            {
+                _leave.Stop();
+                _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 3000 : 700);
+                _leave.Start();
+            }
+            else if (!_peeking) CheckOverlap();
+        };
         p.MouseLeave += (_, _) => _popupLeave.Start();
         p.MouseEnter += (_, _) => _popupLeave.Stop();
         _popup = p;
@@ -295,10 +315,12 @@ public partial class DockWindow : Window
         _leave.Start(); // hide again unless the pointer moves onto the dock
     }
 
+    bool InUse => _popup != null || _preview != null || _dragging;
+
     void EndPeek()
     {
         _leave.Stop();
-        if (!_peeking) return;
+        if (!_peeking || InUse) return;
         _peeking = _touchPeek = false;
         GetCursorPos(out _parked); // where the pointer was when the dock went away
         CheckOverlap();
