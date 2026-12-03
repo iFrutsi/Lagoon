@@ -93,6 +93,7 @@ public partial class MainWindow
     bool _battCharging;
     int _lowWarned;        // 0 none, 1 = told at 20%, 2 = told at 10% (reset by charging)
     bool _fullToldThisCharge;
+    bool _eightyToldThisCharge; // "charged to 80%" once per charge (reset by unplugging)
 
     void OnPowerChanged()
     {
@@ -112,12 +113,12 @@ public partial class MainWindow
         ShowBudsConnected(b?.Name ?? "Test Buds", b?.Percent ?? 40);
     }
 
-    /// <summary>dev: NOTCHAPP_BATTERYTEST=1 plays plug in, unplug, 20%, 10%, full (2.5 s apart).</summary>
+    /// <summary>dev: NOTCHAPP_BATTERYTEST=1 plays plug in, unplug, 20%, 10%, 80%, full (2.5 s apart).</summary>
     async void RunBatteryTest()
     {
         _fakePower = true;
         _battPct = 54; _battCharging = false; _lowWarned = 0;
-        foreach (var (p, c) in new[] { (54, true), (54, false), (19, false), (9, false), (99, true), (100, true) })
+        foreach (var (p, c) in new[] { (54, true), (54, false), (19, false), (9, false), (79, true), (80, true), (99, true), (100, true) })
         {
             await Task.Delay(2500);
             OnPower(p, c);
@@ -139,6 +140,7 @@ public partial class MainWindow
         {
             _lowWarned = 0;
             _fullToldThisCharge = p >= 100;
+            _eightyToldThisCharge = p >= 80; // plugged in above 80: nothing to tell
             if (!_fakePower) BatterySaver.ReleaseForcedOff(_settings); // charging: your automatic level is back
             Alert("", $"Charging · {p}%", AlertGreen);
             if (p < 100) AddChargeEstimate($"Charging · {p}%");
@@ -146,7 +148,14 @@ public partial class MainWindow
         else if (unplugged)
         {
             _fullToldThisCharge = false;
+            _eightyToldThisCharge = false;
             Alert(BatteryGlyph(p), $"On battery · {p}%", ThemeManager.Foreground);
+        }
+        else if (charging && p >= 80 && p < 100 && before < 80 && !_eightyToldThisCharge)
+        {
+            // 80% is easier on the battery than charging to full
+            _eightyToldThisCharge = true;
+            Alert(BatteryGlyph(p), $"Charged to {p}% · you can unplug", AlertGreen);
         }
         else if (charging && p >= 100 && before < 100 && !_fullToldThisCharge)
         {
