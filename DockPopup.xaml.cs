@@ -188,6 +188,22 @@ public partial class DockPopup : Window
         QWifiList.Click += (_, _) => ShowPage(WifiView, () => _ = LoadWifi());
         WifiBack.Click += (_, _) => { ShowPage(ControlsView, null); SyncToggles(); };
         WifiPower.Click += async (_, _) => { await c.SetWifi(WifiPower.IsChecked == true); await LoadWifi(); };
+        // refresh: a fresh Wi-Fi scan / re-read of the paired devices, with the arrow spinning meanwhile
+        WifiRefresh.Click += async (_, _) =>
+        {
+            if (_wifiBusy) return;
+            _wifiBusy = true;
+            Spin(WifiRefresh, true);
+            try { await LoadWifi(); } finally { Spin(WifiRefresh, false); _wifiBusy = false; }
+        };
+        BtRefresh.Click += async (_, _) =>
+        {
+            if (_btBusy) return;
+            _btBusy = true;
+            Spin(BtRefresh, true);
+            await Task.Delay(50); // let the spin start before the (UI-thread) device read
+            try { LoadBluetooth(); await Task.Delay(500); } finally { Spin(BtRefresh, false); _btBusy = false; }
+        };
         WifiSettings.Click += (_, _) => Open("ms-settings:network-wifi");
 
         // Speakers & microphones page
@@ -296,6 +312,19 @@ public partial class DockPopup : Window
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
         t.Tick += (_, _) => { t.Stop(); a(); };
         t.Start();
+    }
+
+    bool _wifiBusy, _btBusy; // a refresh is running: further taps wait for it
+
+    /// <summary>The refresh arrow turns while it is working, and settles back when done.</summary>
+    static void Spin(Button b, bool on)
+    {
+        if (b.RenderTransform is not System.Windows.Media.RotateTransform r) return;
+        if (on)
+            r.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(800)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+        else
+            r.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
     }
 
     // ------------------------------------------------------------------ Bluetooth devices

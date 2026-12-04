@@ -494,6 +494,10 @@
                     <Button x:Name="BtBack" Style="{StaticResource IconButton}" Content="&#xE76B;" Width="32" Height="32" FontSize="13"/>
                     <TextBlock Text="Bluetooth" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
                 </StackPanel>
+                <Button x:Name="BtRefresh" Style="{StaticResource IconButton}" Content="&#xE72C;" Width="32" Height="32" FontSize="13"
+                        HorizontalAlignment="Right" Margin="0,0,46,0" ToolTip="Refresh" RenderTransformOrigin="0.5,0.5">
+                    <Button.RenderTransform><RotateTransform/></Button.RenderTransform>
+                </Button>
                 <ToggleButton x:Name="BtPower" Style="{StaticResource CCToggle}" Content="&#xE702;" Width="38" Height="38" FontSize="15"
                               HorizontalAlignment="Right" ToolTip="Bluetooth on/off"/>
                 <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Hidden" MaxHeight="360">
@@ -522,6 +526,10 @@
                     <Button x:Name="WifiBack" Style="{StaticResource IconButton}" Content="&#xE76B;" Width="32" Height="32" FontSize="13"/>
                     <TextBlock Text="Wi-Fi" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
                 </StackPanel>
+                <Button x:Name="WifiRefresh" Style="{StaticResource IconButton}" Content="&#xE72C;" Width="32" Height="32" FontSize="13"
+                        HorizontalAlignment="Right" Margin="0,0,46,0" ToolTip="Refresh" RenderTransformOrigin="0.5,0.5">
+                    <Button.RenderTransform><RotateTransform/></Button.RenderTransform>
+                </Button>
                 <ToggleButton x:Name="WifiPower" Style="{StaticResource CCToggle}" Content="&#xE701;" Width="38" Height="38" FontSize="15"
                               HorizontalAlignment="Right" ToolTip="Wi-Fi on/off"/>
                 <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Hidden" MaxHeight="370">
