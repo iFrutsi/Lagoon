@@ -26,6 +26,8 @@ public sealed class ContextWatcher : IDisposable
     public event Action<Surroundings>? Changed;
     /// <summary>Another window came to the front / moved (settled): a moment to make sure we're still on top.</summary>
     public event Action? WindowsMoved;
+    /// <summary>The 0.7 s look at the front window: a chance to read other cheap state (no extra timer).</summary>
+    public event Action? Polled;
 
     public ContextWatcher(IntPtr ownWindow)
     {
@@ -50,6 +52,7 @@ public sealed class ContextWatcher : IDisposable
 
     void PollForeground()
     {
+        Polled?.Invoke();
         var fg = GetForegroundWindow();
         Bounds(fg, out var r);
         // the frame too: a maximized window going fullscreen (YouTube in maximized Chrome) keeps

@@ -48,7 +48,43 @@ public sealed class AudioService
         return muted;
     }
 
-    public void SetSpeakerMute(bool muted) => Endpoint(eRender, eConsole)?.SetMute(muted, ref _context);
+    /// <summary>Mute/unmute: the default output and, with it, every other output (see MirrorMute).</summary>
+    public void SetSpeakerMute(bool muted)
+    {
+        Endpoint(eRender, eConsole)?.SetMute(muted, ref _context);
+        MirrorMute(muted);
+    }
+
+    readonly HashSet<string> _mutedWithDefault = new(); // outputs muted along with the default one
+
+    /// <summary>
+    /// Windows' mute only silences the default output, so an app playing on another one (a game that
+    /// kept the laptop speakers after earbuds connected) carries on. Muting also mutes every other
+    /// active output; unmuting puts back only the ones muted this way (one you muted yourself stays muted).
+    /// </summary>
+    public void MirrorMute(bool muted)
+    {
+        try
+        {
+            var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!)!;
+            string defId = "";
+            if (en.GetDefaultAudioEndpoint(eRender, eConsole, out var def) == 0 && def != null) def.GetId(out defId);
+            if (en.EnumAudioEndpoints(eRender, 1 /*active*/, out var coll) != 0) return;
+            coll.GetCount(out uint n);
+            for (uint i = 0; i < n; i++)
+            {
+                if (coll.Item(i, out var dev) != 0 || dev.GetId(out var id) != 0 || id == defId) continue;
+                var iid = typeof(IAudioEndpointVolume).GUID;
+                if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) != 0 || obj is not IAudioEndpointVolume ep) continue;
+                ep.GetMute(out bool was);
+                if (muted && !was) { ep.SetMute(true, ref _context); _mutedWithDefault.Add(id); }
+                else if (!muted && was && _mutedWithDefault.Contains(id)) ep.SetMute(false, ref _context);
+            }
+            if (!muted) _mutedWithDefault.Clear();
+            Log.Write($"mute: every output {(muted ? "muted" : "back")} ({n} outputs)");
+        }
+        catch (Exception ex) { Log.Write("mute all: " + ex.Message); }
+    }
 
     public bool HasMicrophone => Endpoint(eCapture, eConsole) != null;
 
@@ -92,7 +128,8 @@ public sealed class AudioService
         {
             _devices ??= (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!)!;
             _muteCallback ??= new MuteCallback((m, _) => MicMuteChanged?.Invoke(m));
-            _speakerCallback ??= new MuteCallback((m, v) => SpeakerChanged?.Invoke(m, v, true));
+            // the notice's own mute flag is unreliable for some devices (Bluetooth earbuds): ask for the real state
+            _speakerCallback ??= new MuteCallback((m, v) => { ReportSpeaker(); _speakerRecheck ??= new Timer(_ => ReportSpeaker()); _speakerRecheck.Change(350, Timeout.Infinite); });
             if (_deviceCallback == null)
             {
                 // earbuds connecting etc. change the default mic / speakers: watch the new ones
@@ -118,6 +155,25 @@ public sealed class AudioService
             }
             catch { }
         }
+    }
+
+    Timer? _speakerRecheck;
+
+    /// <summary>Reads the real mute state and level and reports them. Once when a notice arrives and once more
+    /// a moment later: some devices (Bluetooth earbuds) send the notice before the mute has landed.</summary>
+    /// <summary>Default output muted? From the endpoint already watched (cheap), or null if none.</summary>
+    public bool? SpeakerMutedNow()
+    {
+        lock (_watchLock)
+        {
+            try { return _watchedSpeaker != null && _watchedSpeaker.GetMute(out var m) == 0 ? m : null; }
+            catch { return null; }
+        }
+    }
+
+    void ReportSpeaker()
+    {
+        try { SpeakerChanged?.Invoke(GetSpeakerMute(), GetVolume(), true); } catch { }
     }
 
     void RewatchSpeaker()
@@ -182,7 +238,7 @@ public sealed class AudioService
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDeviceEnumerator
     {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
         [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
         [PreserveSig] int RegisterEndpointNotificationCallback(IMMNotificationClient client);
@@ -212,6 +268,15 @@ public sealed class AudioService
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams,
             [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index, out IMMDevice device);
     }
 
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

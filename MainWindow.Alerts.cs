@@ -277,7 +277,26 @@ public partial class MainWindow
     // ------------------------------------------------------------------ speakers
 
     /// <summary>The dock's speaker icon follows the level and mute.</summary>
-    void OnSpeakerChanged(bool muted, float level, bool changed) => _dock?.SetVolume(muted, level);
+    void OnSpeakerChanged(bool muted, float level, bool changed)
+    {
+        _dock?.SetVolume(muted, level);
+        // muted from anywhere (the mute key, Windows' quick settings...): every output follows
+        if (_speakerMuteKnown && changed && muted != _speakerMuted) _audio.MirrorMute(muted);
+        _speakerMuted = muted;
+        _speakerMuteKnown = true;
+    }
+
+    bool _speakerMuted, _speakerMuteKnown;
+
+    /// <summary>Muted or unmuted without a notice (Bluetooth earbuds): spotted on the next 0.7 s look.</summary>
+    void CheckSpeakerMute()
+    {
+        if (!_speakerMuteKnown || _audio.SpeakerMutedNow() is not bool m || m == _speakerMuted) return;
+        _speakerMuted = m;
+        _audio.MirrorMute(m);
+        _dock?.SetMuted(m);
+        MuteToggle.IsChecked = m;
+    }
 
 
     /// <summary>Show a toast unless a fullscreen app (video, game) is in front - except important ones.</summary>

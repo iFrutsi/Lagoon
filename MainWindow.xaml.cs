@@ -469,6 +469,7 @@ public partial class MainWindow : Window
         _context = new ContextWatcher(hwnd);
         _context.Changed += _ => ApplySurroundings();
         _context.WindowsMoved += KeepOnTop;
+        _context.Polled += CheckSpeakerMute; // some outputs (Bluetooth earbuds) never announce mute changes
         ApplySurroundings();
         InitAlerts(hwnd);
         InitExtras(); // codes, downloads, Wi-Fi pills, long-press peek
