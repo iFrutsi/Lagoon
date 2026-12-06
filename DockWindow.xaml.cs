@@ -152,6 +152,14 @@ public partial class DockWindow : Window
         TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() =>
         {
             if (!_tucked) return;
+            // Tablet mode over a fullscreen game/video: Windows only slides its taskbar up for a swipe up
+            // from the bottom edge (and a swipe doesn't move the pointer). That swipe is the way out of
+            // the app, so the dock comes up even over fullscreen.
+            if (TaskbarHider.InTabletPosture)
+            {
+                ForegroundOverlapsBar(out bool fs);
+                if (fs) { Log.Write("dock: swipe up over a fullscreen app (tablet)"); Peek(touch: true, overFullscreen: true); return; }
+            }
             GetCursorPos(out var p);
             double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
             if (p.y < GetSystemMetrics(1) - 120 * s) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
@@ -299,7 +307,7 @@ public partial class DockWindow : Window
 
     /// <summary>Show the tucked dock for a moment. Mouse: stays while the pointer is on it.
     /// Touch: there's no hover, so it stays a few seconds (or until an app is tapped).</summary>
-    void Peek(bool touch)
+    void Peek(bool touch, bool overFullscreen = false)
     {
         if (_peeking && !touch) return;
         GetCursorPos(out var at);
@@ -307,7 +315,7 @@ public partial class DockWindow : Window
         // fullscreen video/game: the bottom edge belongs to it (YouTube's seek bar lives there)
         ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
-        if (fullscreen) return;
+        if (fullscreen && !overFullscreen) return;
         _peeking = true;
         _touchPeek = touch;
         Tuck(false);

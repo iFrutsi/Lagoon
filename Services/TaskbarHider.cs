@@ -50,6 +50,7 @@ public static class TaskbarHider
     {
         bool start = StartIsOpen();
         bool closed = _startFg && !start, opened = !_startFg && start;
+        if (opened || closed || start) LogFront(hwnd, start ? (opened ? "Start opened" : "Start open") : "Start closed");
         _startFg = start;
         // Start opened any way at all (key, dock, touch gesture): see-through taskbar under it, centred
         if (opened && _showHook != IntPtr.Zero) { SetInvisible(true); CentreStartSoon(); }
@@ -58,6 +59,15 @@ public static class TaskbarHider
         // Start just closed: tuck the taskbar away now rather than on the next watchdog tick
         if (_showHook != IntPtr.Zero) { _startGraceUntil = default; EnforceHidden(); }
         SetInvisible(false); // after hiding, so it never flashes back in between
+    }
+
+    /// <summary>Debug log only: which window came to the front (class and app).</summary>
+    static void LogFront(IntPtr hwnd, string what)
+    {
+        var cls = new StringBuilder(64); GetClassName(hwnd, cls, 64);
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        string app = ""; try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); app = p.ProcessName; } catch { }
+        Log.Write($"{what}; front: {cls} ({app}), tablet={InTabletPosture}");
     }
 
     // ---- see-through taskbar under an open Start. The taskbar isn't normally layered (exstyle 0x88),
