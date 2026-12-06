@@ -203,6 +203,9 @@ public static class TaskbarHider
         bool forStart = DateTime.Now < _startGraceUntil || StartIsOpen();
         GetCursorPos(out var cur);
         Log.Write($"taskbar shown by Explorer (start={forStart}, pointer {cur.X},{cur.Y})");
+        // Tablet mode over a fullscreen game/video: Windows' own touch taskbar (gripper, swipe up, switching
+        // apps) is the smooth way out, so step aside: no hiding it, no dock. It tucks itself away again.
+        if (TabletOverFullscreen()) return;
         EnforceHidden();
         if (!forStart) EdgeRevealed?.Invoke();
     }
@@ -294,6 +297,17 @@ public static class TaskbarHider
         AppBar.TaskbarAutoHide = autoHideBefore;
     }
 
+    /// <summary>In tablet posture with a fullscreen app (game, video) in front.</summary>
+    public static bool TabletOverFullscreen()
+    {
+        if (!InTabletPosture) return false;
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || (GetWindowLong(fg, -16 /*GWL_STYLE*/) & 0x00040000 /*WS_THICKFRAME*/) != 0) return false;
+        if (!GetWindowRect(fg, out var r)) return false;
+        int sw = GetSystemMetrics(0), sh = GetSystemMetrics(1);
+        return r.Left <= 0 && r.Top <= 0 && r.Right >= sw && r.Bottom >= sh && FullscreenCheck.WindowsAgrees();
+    }
+
     /// <summary>Windows sometimes re-shows it (Start, Quick settings...). Hide it again once those are closed.</summary>
     public static void EnforceHidden()
     {
@@ -308,6 +322,7 @@ public static class TaskbarHider
         bool anyVisible = false;
         foreach (var h in TaskbarWindows()) anyVisible |= IsWindowVisible(h);
         if (!anyVisible) return;
+        if (TabletOverFullscreen()) { Log.Write("taskbar showing; left alone (tablet, fullscreen app)"); return; }
         if (cls.ToString() is "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow"
             or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland")
         {
