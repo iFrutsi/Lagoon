@@ -83,6 +83,8 @@ public partial class DockWindow : Window
             _popupLeave.Stop();
             if (_popup == null || IsMouseOver || _popup.IsMouseOver) return;
             if (_popup.MenuOpen) { _popupLeave.Start(); return; } // check again once the menu is closed
+            // typing in the card (a Wi-Fi password) or tapping the touch keyboard: still in use
+            if (_popup.IsKeyboardFocusWithin || OutsideTap.PointerOnTouchKeyboard()) { _popupLeave.Start(); return; }
             _popup.Dismiss();
         };
         MouseLeave += (_, _) => { if (_popup != null) _popupLeave.Start(); };

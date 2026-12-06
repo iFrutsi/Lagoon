@@ -55,12 +55,36 @@ public sealed class OutsideTap : IDisposable
         // See-through parts of our windows let taps through, so they count as outside.
         GetWindowThreadProcessId(GetAncestor(WindowFromPoint(pt), 2 /*GA_ROOT*/), out uint pid);
         if (pid == (uint)Environment.ProcessId) return;
+        // the touch keyboard (typing a Wi-Fi password, a search...) is part of using the card, not "elsewhere"
+        if (IsTouchKeyboard(pid)) return;
         // the extra areas are WPF rectangles: check those (and act) on the UI thread
         Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             foreach (var r in _areas()) if (r.Contains(pt.x, pt.y)) return;
             _onOutside();
         });
+    }
+
+    /// <summary>The pointer (or the last finger tap) is on the on-screen keyboard.</summary>
+    public static bool PointerOnTouchKeyboard()
+    {
+        if (!GetCursorPos(out var pt)) return false;
+        GetWindowThreadProcessId(GetAncestor(WindowFromPoint(pt), 2 /*GA_ROOT*/), out uint pid);
+        return pid != 0 && IsTouchKeyboard(pid);
+    }
+
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+
+    /// <summary>Windows' on-screen keyboard: the touch keyboard (TextInputHost, older TabTip) and the
+    /// accessibility On-Screen Keyboard.</summary>
+    static bool IsTouchKeyboard(uint pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return p.ProcessName.ToLowerInvariant() is "textinputhost" or "tabtip" or "osk";
+        }
+        catch { return false; }
     }
 
     public void Dispose() => Stop();
