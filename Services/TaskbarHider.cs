@@ -54,6 +54,7 @@ public static class TaskbarHider
         _startFg = start;
         // Start opened any way at all (key, dock, touch gesture): see-through taskbar under it, centred
         if (opened && _showHook != IntPtr.Zero) { SetInvisible(true); CentreStartSoon(); }
+        if (opened) StartOpened?.Invoke();
         if (!closed) return;
         _startClosedAt = DateTime.Now;
         // Start just closed: tuck the taskbar away now rather than on the next watchdog tick
@@ -212,6 +213,9 @@ public static class TaskbarHider
 
     [StructLayout(LayoutKind.Sequential)] struct CursorPoint { public int X, Y; }
     [DllImport("user32.dll")] static extern bool GetCursorPos(out CursorPoint p);
+
+    /// <summary>Start opened (any way: key, dock, the tablet swipe up over a fullscreen app).</summary>
+    public static event Action? StartOpened;
 
     /// <summary>The user asked for the taskbar (bottom edge / swipe up): show the dock instead.</summary>
     public static event Action? EdgeRevealed;

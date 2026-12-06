@@ -149,10 +149,19 @@ public partial class DockWindow : Window
         // Explorer also slides its hidden taskbar up on its own (an app flashing for attention keeps
         // doing it every few seconds), so only a pointer/finger actually near the bottom counts, and
         // only if it moved since the last time (a pointer resting low mustn't re-open it on every flash).
+        // Start opened in tablet mode: the dock comes up with it, also over a fullscreen game (where the swipe
+        // up opens Start directly), and stays a few seconds, so tapping a dock app still lands as Start closes
+        // and the game comes back to the front.
+        TaskbarHider.StartOpened += () => Dispatcher.InvokeAsync(() =>
+        {
+            if (!TaskbarHider.InTabletPosture) return;
+            Log.Write("dock: up with Start (tablet)");
+            Peek(touch: true, overFullscreen: true);
+        });
         TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() =>
         {
             if (!_tucked) return;
-            // (tablet mode over a fullscreen app never gets here: Windows' own taskbar handles that swipe)
+            // (tablet mode over a fullscreen app never gets here: that swipe opens Start, see StartOpened)
             GetCursorPos(out var p);
             double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
             if (p.y < GetSystemMetrics(1) - 120 * s) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
@@ -300,7 +309,7 @@ public partial class DockWindow : Window
 
     /// <summary>Show the tucked dock for a moment. Mouse: stays while the pointer is on it.
     /// Touch: there's no hover, so it stays a few seconds (or until an app is tapped).</summary>
-    void Peek(bool touch)
+    void Peek(bool touch, bool overFullscreen = false)
     {
         if (_peeking && !touch) return;
         GetCursorPos(out var at);
@@ -308,7 +317,7 @@ public partial class DockWindow : Window
         // fullscreen video/game: the bottom edge belongs to it (YouTube's seek bar lives there)
         ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
-        if (fullscreen) return;
+        if (fullscreen && !overFullscreen) return;
         _peeking = true;
         _touchPeek = touch;
         Tuck(false);
