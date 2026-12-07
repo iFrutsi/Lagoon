@@ -489,26 +489,69 @@ public partial class DockPopup : Window
             await LoadWifi();
         }
 
+        void SetActionText(string t) => ((TextBlock)action.Content).Text = t;
+
+        // join with the typed password: then wait (up to ~12 s) to see whether it really connected
+        async Task Join()
+        {
+            var pw = password.Password;
+            if (pw.Length == 0) { password.Focus(); return; }
+            password.Visibility = Visibility.Collapsed;
+            action.IsEnabled = false;
+            status.Text = "Connecting…";
+            await WifiNetworks.ConnectNew(n, pw);
+            bool ok = false;
+            for (int i = 0; i < 12 && !ok; i++)
+            {
+                await Task.Delay(1000);
+                ok = (await WifiNetworks.ListAsync()).Any(x => x.Ssid == n.Ssid && x.Connected);
+            }
+            Log.Write($"wifi: joining a new network {(ok ? "worked" : "failed")}");
+            if (ok)
+            {
+                password.Clear();
+                WindowUtil.SetActivatable(this, false);
+                SyncToggles();
+                await LoadWifi();
+                return;
+            }
+            // most likely a wrong password: say so and let them try again (the bad profile is dropped)
+            await WifiNetworks.Forget(n.Ssid);
+            action.IsEnabled = true;
+            status.Text = "Couldn't connect. Check the password";
+            password.Visibility = Visibility.Visible;
+            SetActionText("Join");
+            password.SelectAll();
+            WindowUtil.TakeKeyboard(this);
+            password.Focus();
+        }
+
         action.Click += async (_, _) =>
         {
+            if (password.Visibility == Visibility.Visible) { await Join(); return; } // "Join"
             if (n.Connected) await Run(WifiNetworks.Disconnect, "Disconnecting…");
             else if (n.Saved || !n.Secured) await Run(() => n.Saved ? WifiNetworks.Connect(n.Ssid) : WifiNetworks.ConnectNew(n, null), "Connecting…");
             else
             {
                 password.Visibility = Visibility.Visible;
+                SetActionText("Join");
                 WindowUtil.SetActivatable(this, true);
-                Activate();
+                bool got = WindowUtil.TakeKeyboard(this);
                 password.Focus();
+                Log.Write($"wifi: password box open, keyboard {(got ? "ours" : "NOT ours")}");
             }
         };
+        // tapping into the box also claims the keyboard (in case another app took it back meanwhile)
+        password.PreviewMouseDown += (_, _) => { WindowUtil.SetActivatable(this, true); WindowUtil.TakeKeyboard(this); };
         password.KeyDown += async (_, e) =>
         {
-            if (e.Key == Key.Escape) { password.Visibility = Visibility.Collapsed; WindowUtil.SetActivatable(this, false); }
-            if (e.Key != Key.Enter || password.Password.Length == 0) return;
-            var pw = password.Password;
-            password.Clear();
-            password.Visibility = Visibility.Collapsed;
-            await Run(() => WifiNetworks.ConnectNew(n, pw), "Connecting…");
+            if (e.Key == Key.Escape)
+            {
+                password.Visibility = Visibility.Collapsed;
+                SetActionText("Connect");
+                WindowUtil.SetActivatable(this, false);
+            }
+            if (e.Key == Key.Enter) await Join();
         };
 
         var grid = new Grid();

@@ -71,6 +71,9 @@ public static class WifiNetworks
     [System.Runtime.InteropServices.DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr p);
 
     public static Task Connect(string ssid) => Netsh($"wlan connect name=\"{ssid}\"");
+
+    /// <summary>Removes a saved network (a join with a wrong password leaves one behind).</summary>
+    public static Task Forget(string ssid) => Netsh($"wlan delete profile name=\"{ssid}\"");
     public static Task Disconnect() => Netsh("wlan disconnect");
 
     /// <summary>Saves a profile for a new network (with its password), then connects.</summary>
