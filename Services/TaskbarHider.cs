@@ -206,7 +206,7 @@ public static class TaskbarHider
         Log.Write($"taskbar shown by Explorer (start={forStart}, pointer {cur.X},{cur.Y})");
         // Tablet mode over a fullscreen game/video: Windows' own touch taskbar (gripper, swipe up, switching
         // apps) is the smooth way out, so step aside: no hiding it, no dock. It tucks itself away again.
-        if (TabletOverFullscreen()) return;
+        if (TabletTaskbarInUse()) return;
         EnforceHidden();
         if (!forStart) EdgeRevealed?.Invoke();
     }
@@ -301,6 +301,23 @@ public static class TaskbarHider
         AppBar.TaskbarAutoHide = autoHideBefore;
     }
 
+    static DateTime _tabletFullscreenSeen = DateTime.MinValue; // last time Windows' taskbar was left up over a game
+
+    /// <summary>Tablet posture, and Windows' taskbar is up over a fullscreen game: either the game is in
+    /// front, or (shortly after) you're using the taskbar / Task View / Start, which then become the front
+    /// window and must not make it vanish under your finger.</summary>
+    static bool TabletTaskbarInUse()
+    {
+        if (!InTabletPosture) return false;
+        if (TabletOverFullscreen()) { _tabletFullscreenSeen = DateTime.Now; return true; }
+        if (DateTime.Now - _tabletFullscreenSeen > TimeSpan.FromSeconds(20)) return false;
+        var cls = new StringBuilder(64);
+        GetClassName(GetForegroundWindow(), cls, 64);
+        if (cls.ToString() is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow")) return false;
+        _tabletFullscreenSeen = DateTime.Now; // still in use
+        return true;
+    }
+
     /// <summary>In tablet posture with a fullscreen app (game, video) in front.</summary>
     public static bool TabletOverFullscreen()
     {
@@ -326,7 +343,7 @@ public static class TaskbarHider
         bool anyVisible = false;
         foreach (var h in TaskbarWindows()) anyVisible |= IsWindowVisible(h);
         if (!anyVisible) return;
-        if (TabletOverFullscreen()) { Log.Write("taskbar showing; left alone (tablet, fullscreen app)"); return; }
+        if (TabletTaskbarInUse()) { Log.Write($"taskbar showing; left alone (tablet, over a fullscreen app: {cls})"); return; }
         if (cls.ToString() is "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow"
             or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland")
         {
