@@ -147,7 +147,9 @@ public partial class DockWindow : Window
             if (InUse) { _leave.Interval = TimeSpan.FromSeconds(1.5); _leave.Start(); return; }
             if (!IsMouseOver || _touchPeek) EndPeek();
         };
-        MouseLeave += (_, _) => { if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(700); _leave.Start(); } };
+        // mouse only: a finger lifting also "leaves" the window, which tucked a touch-opened dock within a
+        // second, before an app could be tapped. Touch keeps its few seconds (or a tap elsewhere).
+        MouseLeave += (_, e) => { if (_peeking && !_touchPeek && e.StylusDevice == null) { _leave.Interval = TimeSpan.FromMilliseconds(700); _leave.Start(); } };
         MouseEnter += (_, _) => { if (!_touchPeek) _leave.Stop(); };
         // any touch on the peeking dock keeps it up a little longer
         PreviewMouseDown += (_, _) => { if (_touchPeek && _leave.Interval.TotalMilliseconds > 1000) { _leave.Stop(); _leave.Start(); } };
@@ -401,7 +403,8 @@ public partial class DockWindow : Window
             double dy = at.Y - from.Y, dx = Math.Abs(at.X - from.X);
             if (!_swiping)
             {
-                if (dy < 14 || dy < dx * 1.5) { if (dx > 20) EndSwipe(null); return; } // sideways: scroll / drag
+                // a real swipe, not a tap that rolls a little: tapping an app must still open it
+                if (dy < 30 || dy < dx * 1.5) { if (dx > 24) EndSwipe(null); return; } // sideways: scroll / drag
                 _swiping = true;
                 _dragBtn = null; // not an icon drag
                 // the button under the finger was pressed: let go of it (releases, never grabs) so the
@@ -427,7 +430,7 @@ public partial class DockWindow : Window
         bool was = _swiping;
         _swiping = false; _swipeFrom = null; _swipeId = null;
         if (!was) return;
-        if (dy > BarH * 0.35) { PushDown(); return; }
+        if (dy > BarH * 0.8) { PushDown(); return; }
         BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
