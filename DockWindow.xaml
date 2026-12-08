@@ -6,7 +6,7 @@
 <Window x:Class="NotchApp.DockWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lagoon Dock" Width="800" Height="66"
+        Title="Lagoon Dock" Width="800" Height="84"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False"
         FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource FgBrush}"
@@ -40,11 +40,19 @@
     </Window.Resources>
 
     <Grid>
-        <Border x:Name="Bar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"
+        <!-- the dock and (tablet) its grab pill move together: tuck, peek, the finger dragging it down -->
+        <StackPanel x:Name="DockBody" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10">
+        <StackPanel.RenderTransform>
+            <TranslateTransform x:Name="BarShift"/>
+        </StackPanel.RenderTransform>
+        <!-- tablet: a grab pill above the open dock, like the notch card's. Drag it down (or tap it) to put the dock away. -->
+        <Grid x:Name="DockGrab" Width="140" Height="22" HorizontalAlignment="Center" Background="#01000000"
+              Visibility="Collapsed" Cursor="Hand">
+            <Border Width="44" Height="5" CornerRadius="2.5" VerticalAlignment="Bottom" Margin="0,0,0,5"
+                    Background="#E6FFFFFF" BorderBrush="#59000000" BorderThickness="0.5"/>
+        </Grid>
+        <Border x:Name="Bar" HorizontalAlignment="Center"
                 Height="48" CornerRadius="18" Padding="14,0" Background="Black" BorderThickness="1" BorderBrush="#26FFFFFF">
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="BarShift"/>
-            </Border.RenderTransform>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <!-- Start -->
                 <Button x:Name="StartButton" Style="{StaticResource DockButton}" ToolTip="Start">
@@ -134,6 +142,7 @@
                 </Button>
             </StackPanel>
         </Border>
+        </StackPanel>
 
         <!-- home handle: shown while the dock is tucked away; tap it to bring the dock up.
              Sits at the very bottom and only the pill (plus a few px) reacts, so taps near the

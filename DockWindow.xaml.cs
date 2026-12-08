@@ -19,7 +19,7 @@ namespace NotchApp;
 /// </summary>
 public partial class DockWindow : Window
 {
-    const double StripH = 66;         // window height (bar 48 + margins)
+    const double StripH = 84;         // window height (bar 48 + margins + the tablet grab pill)
     const double BarH = 48, BarBottom = 10;
 
     DockPopup? _popup;
@@ -186,6 +186,8 @@ public partial class DockWindow : Window
         });
 
         InitSwipeDown();
+        // the grab pill: a tap puts the dock away too
+        DockGrab.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (!_tucked) PushDown(closeStart: true); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
 
         // dev: NOTCHAPP_DOCKPOPUP=calendar|notifications opens that card at start (for screenshots)
@@ -271,6 +273,7 @@ public partial class DockWindow : Window
         Tuck(inTheWay || fullscreen || _pushedDown);
         // the home handle lets touch bring the dock back; not over fullscreen video/games
         Handle.Visibility = _tucked && !fullscreen ? Visibility.Visible : Visibility.Collapsed;
+        ShowGrab(); // the posture may have changed
         // a different window in front: the pill may now sit on something lighter or darker
         var fg = GetForegroundWindow();
         if (fg != _pillFg) { _pillFg = fg; PillMaybeChanged(); }
@@ -372,7 +375,7 @@ public partial class DockWindow : Window
 
     bool _pushedDown;           // swiped away: stays down until the pill / edge brings it back
     Point? _swipeFrom;          // where a finger went down on the dock
-    bool _swiping;
+    bool _swiping, _swipeOnGrab; // _swipeOnGrab: started on the grab pill (reacts sooner)
 
     /// <summary>Touch: drag the dock down to push it away. The bar follows the finger; let go far
     /// enough down and it tucks, otherwise it springs back. A swipe never counts as a tap.</summary>
@@ -391,6 +394,8 @@ public partial class DockWindow : Window
             if (_swipeId != null || _tucked) return; // one finger at a time; nothing to push when tucked
             _swipeId = e.TouchDevice.Id;
             _swipeFrom = e.GetTouchPoint(this).Position;
+            var g = e.GetTouchPoint(DockGrab).Position;
+            _swipeOnGrab = DockGrab.IsVisible && g.X >= 0 && g.Y >= 0 && g.X <= DockGrab.ActualWidth && g.Y <= DockGrab.ActualHeight;
             _swiping = false;
             _swipeGuard.Stop(); _swipeGuard.Start();
         };
@@ -404,7 +409,7 @@ public partial class DockWindow : Window
             if (!_swiping)
             {
                 // a real swipe, not a tap that rolls a little: tapping an app must still open it
-                if (dy < 30 || dy < dx * 1.5) { if (dx > 24) EndSwipe(null); return; } // sideways: scroll / drag
+                if (dy < (_swipeOnGrab ? 6 : 30) || dy < dx * 1.5) { if (dx > 24) EndSwipe(null); return; } // sideways: scroll / drag
                 _swiping = true;
                 _dragBtn = null; // not an icon drag
                 // the button under the finger was pressed: let go of it (releases, never grabs) so the
@@ -430,11 +435,14 @@ public partial class DockWindow : Window
         bool was = _swiping;
         _swiping = false; _swipeFrom = null; _swipeId = null;
         if (!was) return;
-        if (dy > BarH * 0.8) { PushDown(closeStart: true); return; }
+        if (dy > (_swipeOnGrab ? 22 : BarH * 0.8)) { PushDown(closeStart: true); return; }
         BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
     }
+
+    /// <summary>Tablet: the grab pill sits on top of the open dock (gone when tucked, and with a mouse).</summary>
+    void ShowGrab() => DockGrab.Visibility = !_tucked && TaskbarHider.InTabletPosture ? Visibility.Visible : Visibility.Collapsed;
 
     static bool DesktopInFront()
     {
@@ -481,6 +489,7 @@ public partial class DockWindow : Window
         BarShift.BeginAnimation(TranslateTransform.YProperty, a);
         if (tuck) _edge.Start(); else if (!_peeking) _edge.Stop();
         if (tuck) _dockTap.Stop(); else if (TaskbarHider.InTabletPosture) _dockTap.Start();
+        ShowGrab();
     }
 
     public void ApplyTheme()
