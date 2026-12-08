@@ -25,7 +25,7 @@ public partial class DockWindow : Window
     DockPopup? _popup;
     /// <summary>A dock card (quick settings...) is open: its own sliders show the level already.</summary>
     public bool PopupOpen => _popup?.IsVisible == true;
-    readonly OutsideTap _popupTap;
+    readonly OutsideTap _popupTap, _dockTap;
     int _bottomPx;                    // bottom of the usable screen area, physical px
     const int SPI_GETWORKAREA = 0x30;
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int param, ref RECT r, int winIni);
@@ -50,6 +50,16 @@ public partial class DockWindow : Window
     {
         InitializeComponent();
         _popupTap = new OutsideTap(() => Array.Empty<Rect>(), () => { _popup?.Dismiss(); ClosePreview(); });
+        // tablet: the dock up (opened by accident too) and you tap your app -> it goes back down at once
+        // and stays down until the pill / a swipe up. Only hooked while the dock is up in tablet posture.
+        _dockTap = new OutsideTap(() => Array.Empty<Rect>(), () =>
+        {
+            if (!TaskbarHider.InTabletPosture || _tucked || InUse || _swiping) return;
+            // on the desktop the dock is simply shown: tapping icons there shouldn't send it away
+            if (!_peeking && DesktopInFront()) return;
+            Log.Write("dock: tapped elsewhere (tablet): down");
+            PushDown();
+        });
         SourceInitialized += (_, _) =>
         {
             WindowUtil.MakeToolWindow(this);
@@ -248,6 +258,7 @@ public partial class DockWindow : Window
     {
         if (_peeking || _popup != null || _preview != null || _dragging) return; // stay put while you're using it
         if (StayUp) return;
+        if (_pushedDown && !TaskbarHider.InTabletPosture) _pushedDown = false; // folded back to a laptop: normal again
         bool inTheWay = ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
         if (_tucked && !(inTheWay || fullscreen || _pushedDown))
@@ -422,6 +433,13 @@ public partial class DockWindow : Window
         if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
     }
 
+    static bool DesktopInFront()
+    {
+        var c = new StringBuilder(32);
+        GetClassName(GetForegroundWindow(), c, 32);
+        return c.ToString() is "Progman" or "WorkerW";
+    }
+
     void PushDown()
     {
         Log.Write("dock: swiped down");
@@ -457,6 +475,7 @@ public partial class DockWindow : Window
         };
         BarShift.BeginAnimation(TranslateTransform.YProperty, a);
         if (tuck) _edge.Start(); else if (!_peeking) _edge.Stop();
+        if (tuck) _dockTap.Stop(); else if (TaskbarHider.InTabletPosture) _dockTap.Start();
     }
 
     public void ApplyTheme()
@@ -820,7 +839,7 @@ public partial class DockWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
-        _clock.Stop(); _watch.Stop(); _edge.Stop(); _leave.Stop(); _popupLeave.Stop(); _popupTap.Stop();
+        _clock.Stop(); _watch.Stop(); _edge.Stop(); _leave.Stop(); _popupLeave.Stop(); _popupTap.Stop(); _dockTap.Stop(); _swipeGuard.Stop();
         _popup?.Close();
         _previewHover.Stop(); _previewLeave.Stop();
         _peekHover.Stop(); DesktopPeek(false); // never leave Windows in peek
