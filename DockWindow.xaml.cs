@@ -164,12 +164,16 @@ public partial class DockWindow : Window
             // (tablet mode over a fullscreen app never gets here: that swipe opens Start, see StartOpened)
             GetCursorPos(out var p);
             double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
-            if (p.y < GetSystemMetrics(1) - 120 * s) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
+            // tablet: a swipe up from the edge ends a little above it; laptop: only the very edge counts
+            double reach = TaskbarHider.InTabletPosture ? 60 * s : 3;
+            if (p.y < GetSystemMetrics(1) - reach) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
+            if (!UnderDock(p.x)) { Log.Write("dock: taskbar popped up, pointer not under the dock: ignored"); return; }
             if (p.x == _lastReveal.x && p.y == _lastReveal.y) { Log.Write("dock: taskbar popped up, pointer hasn't moved: ignored"); return; }
             _lastReveal = p;
             Peek(touch: true);
         });
 
+        InitSwipeDown();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
 
         // dev: NOTCHAPP_DOCKPOPUP=calendar|notifications opens that card at start (for screenshots)
@@ -246,12 +250,12 @@ public partial class DockWindow : Window
         if (StayUp) return;
         bool inTheWay = ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
-        if (_tucked && !(inTheWay || fullscreen))
+        if (_tucked && !(inTheWay || fullscreen || _pushedDown))
         {
             var fgc = new StringBuilder(64); GetClassName(GetForegroundWindow(), fgc, 64);
             Log.Write($"dock: shown, nothing in the way (front: {fgc})");
         }
-        Tuck(inTheWay || fullscreen);
+        Tuck(inTheWay || fullscreen || _pushedDown);
         // the home handle lets touch bring the dock back; not over fullscreen video/games
         Handle.Visibility = _tucked && !fullscreen ? Visibility.Visible : Visibility.Collapsed;
         // a different window in front: the pill may now sit on something lighter or darker
@@ -296,10 +300,31 @@ public partial class DockWindow : Window
     void CheckEdge()
     {
         if (_fullscreen) return; // nothing to reveal over fullscreen video: skip the pointer check
+        // tablet: touch has the pill and the swipe up; a tap near the bottom leaves the pointer parked
+        // on the edge, which must not count as "the mouse went to the bottom"
+        if (TaskbarHider.InTabletPosture) { _edgeSince = DateTime.MinValue; return; }
         if (!GetCursorPos(out var p)) return;
         int sh = GetSystemMetrics(1);
-        // a pointer parked at the edge (a touch leaves it there) must not re-open the dock forever
-        if (p.y >= sh - 2 && (p.x != _parked.x || p.y != _parked.y)) Peek(touch: false);
+        // only the very bottom, under the dock (not the whole width of the screen), and held there a
+        // moment: passing by on the way to an app's bottom bar doesn't open it.
+        // A pointer parked at the edge must not re-open the dock forever.
+        bool atEdge = p.y >= sh - 2 && UnderDock(p.x) && (p.x != _parked.x || p.y != _parked.y);
+        if (!atEdge) { _edgeSince = DateTime.MinValue; return; }
+        if (_edgeSince == DateTime.MinValue) { _edgeSince = DateTime.Now; return; }
+        if (DateTime.Now - _edgeSince < TimeSpan.FromMilliseconds(220)) return;
+        _edgeSince = DateTime.MinValue;
+        Peek(touch: false);
+    }
+
+    DateTime _edgeSince = DateTime.MinValue;
+
+    /// <summary>Is this screen x (pixels) below the dock (or its pill)?</summary>
+    bool UnderDock(int x)
+    {
+        double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double half = Math.Max(Bar.ActualWidth, Handle.Width) * s / 2 + 12 * s;
+        double mid = GetSystemMetrics(0) / 2.0;
+        return x >= mid - half && x <= mid + half;
     }
 
     POINT _parked = new() { x = -1, y = -1 };
@@ -318,6 +343,7 @@ public partial class DockWindow : Window
         ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
         if (fullscreen && !overFullscreen) return;
+        _pushedDown = false;
         _peeking = true;
         _touchPeek = touch;
         Tuck(false);
@@ -328,6 +354,75 @@ public partial class DockWindow : Window
     }
 
     bool InUse => _popup != null || _preview != null || _dragging;
+
+    // ------------------------------------------------------------------ swipe down (touch)
+
+    bool _pushedDown;           // swiped away: stays down until the pill / edge brings it back
+    Point? _swipeFrom;          // where a finger went down on the dock
+    bool _swiping;
+
+    /// <summary>Touch: drag the dock down to push it away. The bar follows the finger; let go far
+    /// enough down and it tucks, otherwise it springs back. A swipe never counts as a tap.</summary>
+    void InitSwipeDown()
+    {
+        PreviewMouseDown += (_, e) =>
+        {
+            _swipeFrom = e.StylusDevice != null && !_tucked ? e.GetPosition(this) : null;
+            _swiping = false;
+        };
+        PreviewMouseMove += (_, e) =>
+        {
+            if (_swipeFrom is not { } from || e.StylusDevice == null || _dragging) return;
+            var at = e.GetPosition(this);
+            double dy = at.Y - from.Y, dx = Math.Abs(at.X - from.X);
+            if (!_swiping)
+            {
+                if (dy < 14 || dy < dx * 1.5) { if (dx > 20) _swipeFrom = null; return; } // sideways: scroll / drag
+                _swiping = true;
+                _dragBtn = null; // not an icon drag
+                CaptureMouse();
+                _leave.Stop();
+            }
+            BarShift.BeginAnimation(TranslateTransform.YProperty, null);
+            BarShift.Y = Math.Max(0, dy);
+            e.Handled = true;
+        };
+        PreviewMouseUp += (_, e) =>
+        {
+            if (!_swiping) { _swipeFrom = null; return; }
+            double dy = e.GetPosition(this).Y - _swipeFrom!.Value.Y;
+            _swiping = false; _swipeFrom = null;
+            ReleaseMouseCapture();
+            e.Handled = true; // no click on whatever the finger started on
+            if (dy > BarH * 0.35) PushDown();
+            else
+            {
+                BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
+            }
+        };
+        LostMouseCapture += (_, _) =>
+        {
+            if (!_swiping) return;
+            _swiping = false; _swipeFrom = null;
+            BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
+        };
+    }
+
+    void PushDown()
+    {
+        Log.Write("dock: swiped down");
+        _popup?.Dismiss();
+        ClosePreview();
+        _pushedDown = true;
+        _peeking = _touchPeek = false;
+        _leave.Stop();
+        GetCursorPos(out _parked);
+        _tucked = false; // let Tuck animate from where the finger left it
+        Tuck(true);
+        Handle.Visibility = _fullscreen ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     void EndPeek()
     {
