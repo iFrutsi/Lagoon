@@ -262,7 +262,15 @@ public partial class DockWindow : Window
     {
         if (_peeking || _popup != null || _preview != null || _dragging) return; // stay put while you're using it
         if (StayUp) return;
-        if (_pushedDown && !TaskbarHider.InTabletPosture) _pushedDown = false; // folded back to a laptop: normal again
+        // folded back to a laptop: normal again. Windows can report "not tablet" for a moment during a
+        // gesture (the dock popped straight back up after a swipe down), so only a steady 2 s counts.
+        if (TaskbarHider.InTabletPosture) _laptopSince = DateTime.MinValue;
+        else if (_laptopSince == DateTime.MinValue) _laptopSince = DateTime.Now;
+        if (_pushedDown && _laptopSince != DateTime.MinValue && DateTime.Now - _laptopSince > TimeSpan.FromSeconds(2))
+        {
+            Log.Write("dock: laptop posture: no longer pushed down");
+            _pushedDown = false;
+        }
         bool inTheWay = ForegroundOverlapsBar(out bool fullscreen);
         _fullscreen = fullscreen;
         if (_tucked && !(inTheWay || fullscreen || _pushedDown))
@@ -374,6 +382,7 @@ public partial class DockWindow : Window
     // ------------------------------------------------------------------ swipe down (touch)
 
     bool _pushedDown;           // swiped away: stays down until the pill / edge brings it back
+    DateTime _laptopSince = DateTime.MinValue; // when the posture last turned to laptop (MinValue: tablet)
     Point? _swipeFrom;          // where a finger went down on the dock
     bool _swiping, _swipeOnGrab; // _swipeOnGrab: started on the grab pill (reacts sooner)
 
@@ -388,7 +397,7 @@ public partial class DockWindow : Window
 
     void InitSwipeDown()
     {
-        _swipeGuard.Tick += (_, _) => EndSwipe(null);
+        _swipeGuard.Tick += (_, _) => EndSwipe(_swipeDy);
         PreviewTouchDown += (_, e) =>
         {
             if (_swipeId != null || _tucked) return; // one finger at a time; nothing to push when tucked
@@ -411,6 +420,7 @@ public partial class DockWindow : Window
                 // a real swipe, not a tap that rolls a little: tapping an app must still open it
                 if (dy < (_swipeOnGrab ? 6 : 30) || dy < dx * 1.5) { if (dx > 24) EndSwipe(null); return; } // sideways: scroll / drag
                 _swiping = true;
+                Log.Write($"dock: swipe started (on grab {_swipeOnGrab})");
                 _dragBtn = null; // not an icon drag
                 // the button under the finger was pressed: let go of it (releases, never grabs) so the
                 // swipe doesn't end as a tap on it
@@ -419,23 +429,33 @@ public partial class DockWindow : Window
             }
             BarShift.BeginAnimation(TranslateTransform.YProperty, null);
             BarShift.Y = Math.Max(0, dy);
+            _swipeDy = dy;
+            // far enough, or the finger reached the screen's bottom edge: go now. A finger running off the
+            // bottom of the screen often never reports lifting (Windows' own edge gesture takes it), which
+            // left the swipe waiting and then springing back: "works sometimes".
+            if (dy > PushAt * 1.6 || at.Y >= ActualHeight - 4) { Log.Write($"dock: swipe committed (dy {dy:0})"); EndSwipe(dy); }
         };
         PreviewTouchUp += (_, e) =>
         {
             if (e.TouchDevice.Id != _swipeId) return;
-            EndSwipe(_swipeFrom is { } from ? e.GetTouchPoint(this).Position.Y - from.Y : null);
+            EndSwipe(_swipeFrom is { } from ? e.GetTouchPoint(this).Position.Y - from.Y : _swipeDy);
         };
-        LostTouchCapture += (_, e) => { if (e.TouchDevice.Id == _swipeId) EndSwipe(null); };
+        // the finger was taken away (by Windows, a scroll...): decide by how far it had been pulled
+        LostTouchCapture += (_, e) => { if (e.TouchDevice.Id == _swipeId) { Log.Write("dock: swipe lost the finger"); EndSwipe(_swipeDy); } };
     }
 
-    /// <summary>The finger lifted (dy = how far down it went) or the swipe was lost (null).</summary>
+    double _swipeDy;
+    double PushAt => _swipeOnGrab ? 22 : BarH * 0.8; // how far down a swipe must go to put the dock away
+
+    /// <summary>The finger lifted, was lost or went quiet (dy = how far down it had gone).</summary>
     void EndSwipe(double? dy)
     {
         _swipeGuard.Stop();
         bool was = _swiping;
-        _swiping = false; _swipeFrom = null; _swipeId = null;
+        _swiping = false; _swipeFrom = null; _swipeId = null; _swipeDy = 0;
         if (!was) return;
-        if (dy > (_swipeOnGrab ? 22 : BarH * 0.8)) { PushDown(closeStart: true); return; }
+        Log.Write($"dock: swipe ended (dy {dy:0}, on grab {_swipeOnGrab})");
+        if (dy > PushAt) { PushDown(closeStart: true); return; }
         BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
