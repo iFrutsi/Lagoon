@@ -430,7 +430,7 @@ public partial class DockWindow : Window
         bool was = _swiping;
         _swiping = false; _swipeFrom = null; _swipeId = null;
         if (!was) return;
-        if (dy > BarH * 0.8) { PushDown(); return; }
+        if (dy > BarH * 0.8) { PushDown(closeStart: true); return; }
         BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
@@ -443,9 +443,11 @@ public partial class DockWindow : Window
         return c.ToString() is "Progman" or "WorkerW";
     }
 
-    void PushDown()
+    void PushDown(bool closeStart = false)
     {
-        Log.Write("dock: swiped down");
+        Log.Write("dock: pushed down");
+        // the dock came up with Start (tablet swipe up): sending it away puts Start away too, back to your app
+        if (closeStart && TaskbarHider.StartIsOpen()) CloseStart();
         _popup?.Dismiss();
         ClosePreview();
         _pushedDown = true;
@@ -621,7 +623,6 @@ public partial class DockWindow : Window
         return button;
     }
 
-    /// <summary>An app was picked from a peeking dock: tuck away again once it's in front.</summary>
     /// <summary>Start open (tablet: the swipe up opens it, and the dock comes up with it): Windows won't
     /// let any app come to the front while Start has it, so the tap was lost and Start lingered. Close
     /// Start ourselves, then switch once it has gone (one tap, not three).</summary>
@@ -629,18 +630,32 @@ public partial class DockWindow : Window
     {
         if (!TaskbarHider.StartIsOpen()) { act(false); return; }
         Log.Write("dock: app tapped with Start open: closing Start first");
-        Keys(VK_LWIN);
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        var until = DateTime.Now.AddMilliseconds(900);
+        CloseStart(() => act(true));
+    }
+
+    /// <summary>Close Start, then run <paramref name="then"/>. A tap outside Start often starts closing it
+    /// already, and the Win key would open it again: give it a moment to go by itself, and only press
+    /// Win if it's still there.</summary>
+    void CloseStart(Action? then = null)
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        var start = DateTime.Now;
+        bool pressed = false;
         t.Tick += (_, _) =>
         {
-            if (TaskbarHider.StartIsOpen() && DateTime.Now < until) return;
+            var age = DateTime.Now - start;
+            if (TaskbarHider.StartIsOpen())
+            {
+                if (!pressed && age > TimeSpan.FromMilliseconds(150)) { pressed = true; Keys(VK_LWIN); }
+                if (age < TimeSpan.FromMilliseconds(1000)) return;
+            }
             t.Stop();
-            act(true);
+            then?.Invoke();
         };
         t.Start();
     }
 
+    /// <summary>An app was picked from a peeking dock: tuck away again once it's in front.</summary>
     void AfterPick()
     {
         if (_peeking) { _leave.Stop(); _leave.Interval = TimeSpan.FromMilliseconds(350); _touchPeek = true; _leave.Start(); }
