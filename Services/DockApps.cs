@@ -190,12 +190,12 @@ public sealed class DockApps : IDisposable
     // ---- actions ----
 
     /// <summary>Open it, bring it forward, or minimize it if it's already in front (like the taskbar).</summary>
-    public void Activate(DockApp app)
+    public void Activate(DockApp app, bool neverMinimize = false)
     {
         if (!app.Running) { Launch(app); return; }
         var fg = GetForegroundWindow();
         int i = app.Windows.IndexOf(fg);
-        if (i >= 0 && app.Windows.Count == 1) { ShowWindow(fg, SW_MINIMIZE); return; }
+        if (i >= 0 && app.Windows.Count == 1) { if (!neverMinimize) ShowWindow(fg, SW_MINIMIZE); return; }
         var next = app.Windows[(i + 1) % app.Windows.Count]; // several windows: cycle through them
         if (IsIconic(next)) ShowWindow(next, SW_RESTORE);
         SwitchToThisWindow(next, true);

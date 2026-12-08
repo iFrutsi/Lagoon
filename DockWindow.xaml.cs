@@ -576,8 +576,7 @@ public partial class DockWindow : Window
                 else OpenPreview(app, button, byHover: false);
                 return;
             }
-            _apps.Activate(app);
-            AfterPick();
+            AfterStart(fromStart => { _apps.Activate(app, neverMinimize: fromStart); AfterPick(); });
         };
         button.PreviewMouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { _apps.Launch(app); e.Handled = true; } };
         button.MouseEnter += (_, _) =>
@@ -623,6 +622,25 @@ public partial class DockWindow : Window
     }
 
     /// <summary>An app was picked from a peeking dock: tuck away again once it's in front.</summary>
+    /// <summary>Start open (tablet: the swipe up opens it, and the dock comes up with it): Windows won't
+    /// let any app come to the front while Start has it, so the tap was lost and Start lingered. Close
+    /// Start ourselves, then switch once it has gone (one tap, not three).</summary>
+    void AfterStart(Action<bool> act)
+    {
+        if (!TaskbarHider.StartIsOpen()) { act(false); return; }
+        Log.Write("dock: app tapped with Start open: closing Start first");
+        Keys(VK_LWIN);
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        var until = DateTime.Now.AddMilliseconds(900);
+        t.Tick += (_, _) =>
+        {
+            if (TaskbarHider.StartIsOpen() && DateTime.Now < until) return;
+            t.Stop();
+            act(true);
+        };
+        t.Start();
+    }
+
     void AfterPick()
     {
         if (_peeking) { _leave.Stop(); _leave.Interval = TimeSpan.FromMilliseconds(350); _touchPeek = true; _leave.Start(); }
@@ -766,7 +784,7 @@ public partial class DockWindow : Window
         var centre = button.PointToScreen(new Point(button.ActualWidth / 2, 0));
         double screenW = GetSystemMetrics(0) / s;
         double bottom = _bottomPx / s - BarBottom - BarH - 10;
-        var p = new WindowPreviews(app, centre.X / s, bottom, screenW);        p.Picked += h => { ClosePreview(); _apps.ActivateWindow(h); AfterPick(); };
+        var p = new WindowPreviews(app, centre.X / s, bottom, screenW);        p.Picked += h => { ClosePreview(); AfterStart(_ => { _apps.ActivateWindow(h); AfterPick(); }); };
         p.CloseRequested += h => _apps.CloseWindow(h); // the list refreshes when the window is gone
         p.MouseEnter += (_, _) => _previewLeave.Stop();
         p.MouseLeave += (_, _) => _previewLeave.Start();
