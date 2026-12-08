@@ -363,51 +363,63 @@ public partial class DockWindow : Window
 
     /// <summary>Touch: drag the dock down to push it away. The bar follows the finger; let go far
     /// enough down and it tucks, otherwise it springs back. A swipe never counts as a tap.</summary>
+    // Touch events only, and nothing is ever captured: an earlier version grabbed the mouse to follow
+    // the finger, and when the lift went unseen Lagoon kept the mouse and every tap on the PC went nowhere.
+    // The finger's own events are enough (the dock is a strip at the very bottom; a finger moving down
+    // stays on it until the screen edge). Lifting, losing the finger, or 1.5 s of nothing all end it.
+    int? _swipeId;
+    readonly DispatcherTimer _swipeGuard = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+
     void InitSwipeDown()
     {
-        PreviewMouseDown += (_, e) =>
+        _swipeGuard.Tick += (_, _) => EndSwipe(null);
+        PreviewTouchDown += (_, e) =>
         {
-            _swipeFrom = e.StylusDevice != null && !_tucked ? e.GetPosition(this) : null;
+            if (_swipeId != null || _tucked) return; // one finger at a time; nothing to push when tucked
+            _swipeId = e.TouchDevice.Id;
+            _swipeFrom = e.GetTouchPoint(this).Position;
             _swiping = false;
+            _swipeGuard.Stop(); _swipeGuard.Start();
         };
-        PreviewMouseMove += (_, e) =>
+        PreviewTouchMove += (_, e) =>
         {
-            if (_swipeFrom is not { } from || e.StylusDevice == null || _dragging) return;
-            var at = e.GetPosition(this);
+            if (e.TouchDevice.Id != _swipeId || _swipeFrom is not { } from) return;
+            _swipeGuard.Stop(); _swipeGuard.Start();
+            if (_dragging) { EndSwipe(null); return; }
+            var at = e.GetTouchPoint(this).Position;
             double dy = at.Y - from.Y, dx = Math.Abs(at.X - from.X);
             if (!_swiping)
             {
-                if (dy < 14 || dy < dx * 1.5) { if (dx > 20) _swipeFrom = null; return; } // sideways: scroll / drag
+                if (dy < 14 || dy < dx * 1.5) { if (dx > 20) EndSwipe(null); return; } // sideways: scroll / drag
                 _swiping = true;
                 _dragBtn = null; // not an icon drag
-                CaptureMouse();
+                // the button under the finger was pressed: let go of it (releases, never grabs) so the
+                // swipe doesn't end as a tap on it
+                if (Mouse.Captured != null) Mouse.Capture(null);
                 _leave.Stop();
             }
             BarShift.BeginAnimation(TranslateTransform.YProperty, null);
             BarShift.Y = Math.Max(0, dy);
-            e.Handled = true;
         };
-        PreviewMouseUp += (_, e) =>
+        PreviewTouchUp += (_, e) =>
         {
-            if (!_swiping) { _swipeFrom = null; return; }
-            double dy = e.GetPosition(this).Y - _swipeFrom!.Value.Y;
-            _swiping = false; _swipeFrom = null;
-            ReleaseMouseCapture();
-            e.Handled = true; // no click on whatever the finger started on
-            if (dy > BarH * 0.35) PushDown();
-            else
-            {
-                BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
-                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
-            }
+            if (e.TouchDevice.Id != _swipeId) return;
+            EndSwipe(_swipeFrom is { } from ? e.GetTouchPoint(this).Position.Y - from.Y : null);
         };
-        LostMouseCapture += (_, _) =>
-        {
-            if (!_swiping) return;
-            _swiping = false; _swipeFrom = null;
-            BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
-        };
+        LostTouchCapture += (_, e) => { if (e.TouchDevice.Id == _swipeId) EndSwipe(null); };
+    }
+
+    /// <summary>The finger lifted (dy = how far down it went) or the swipe was lost (null).</summary>
+    void EndSwipe(double? dy)
+    {
+        _swipeGuard.Stop();
+        bool was = _swiping;
+        _swiping = false; _swipeFrom = null; _swipeId = null;
+        if (!was) return;
+        if (dy > BarH * 0.35) { PushDown(); return; }
+        BarShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        if (_peeking) { _leave.Interval = TimeSpan.FromMilliseconds(_touchPeek ? 4000 : 700); _leave.Start(); }
     }
 
     void PushDown()
