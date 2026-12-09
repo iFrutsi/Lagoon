@@ -63,6 +63,10 @@
                         <Rectangle Fill="{DynamicResource FgBrush}" RadiusX="1.5" RadiusY="1.5" Margin="1.5,1.5,0,0"/>
                     </UniformGrid>
                 </Button>
+                <!-- Task View: all windows and your desktops (Win+Tab) -->
+                <Button x:Name="TaskViewButton" Style="{StaticResource DockButton}" ToolTip="Task View" Margin="2,0,0,0">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7C4;" FontSize="17"/>
+                </Button>
 
                 <!-- pinned + open apps (built in code). Many apps: the icons shrink to fit (FitApps),
                      and past the smallest size the row scrolls sideways (wheel / swipe). -->

@@ -55,12 +55,107 @@ public static class TaskbarHider
         // Start opened any way at all (key, dock, touch gesture): see-through taskbar under it, centred
         if (opened && _showHook != IntPtr.Zero) { SetInvisible(true); CentreStartSoon(); }
         if (opened) StartOpened?.Invoke();
+        CheckPanel(start);
         if (!closed) return;
         _startClosedAt = DateTime.Now;
         // Start just closed: tuck the taskbar away now rather than on the next watchdog tick
         if (_showHook != IntPtr.Zero) { _startGraceUntil = default; EnforceHidden(); }
-        SetInvisible(false); // after hiding, so it never flashes back in between
+        if (_panel == Panel.None) SetInvisible(false); // after hiding, so it never flashes back in between
     }
+
+    // ---- Windows' own panels: Quick settings / notifications (swipe in from the right, Win+A, Win+N)
+    //      and Task View. Windows brings its taskbar up under them; make it see-through like under Start,
+    //      so you only see the dock. Quick settings is moved to sit just above the dock's right end. ----
+
+    public enum Panel { None, QuickSettings, Notifications, TaskView }
+    static Panel _panel;
+
+    /// <summary>Quick settings or notifications is open (the dock stays up under it).</summary>
+    public static bool PanelOpen => _panel is Panel.QuickSettings or Panel.Notifications;
+
+    /// <summary>One of Windows' panels opened or closed (runs on the UI thread).</summary>
+    public static event Action<Panel>? PanelChanged;
+
+    static void CheckPanel(bool startOpen)
+    {
+        var fg = GetForegroundWindow();
+        var kind = PanelKind(fg);
+        if (kind == _panel) return;
+        // tablet over a fullscreen game: Windows' taskbar is how you get around there, leave it be
+        if (kind != Panel.None && TabletTaskbarInUse()) kind = Panel.None;
+        if (kind == _panel) return;
+        _panel = kind;
+        LogFront(fg, kind == Panel.None ? "Windows panel closed" : $"Windows panel open: {kind}");
+        if (kind != Panel.None) { if (_showHook != IntPtr.Zero) SetInvisible(true); }
+        else if (!startOpen)
+        {
+            if (_showHook != IntPtr.Zero) { _startGraceUntil = default; EnforceHidden(); }
+            SetInvisible(false);
+        }
+        PanelChanged?.Invoke(kind);
+    }
+
+    static Panel PanelKind(IntPtr fg)
+    {
+        if (fg == IntPtr.Zero) return Panel.None;
+        var cls = new StringBuilder(64);
+        GetClassName(fg, cls, 64);
+        switch (cls.ToString())
+        {
+            case "ControlCenterWindow": return Panel.QuickSettings;
+            case "Windows.UI.Core.CoreWindow":
+                var t = new StringBuilder(32);
+                GetWindowText(fg, t, 32);
+                return t.ToString() is "Notification Center" or "Action center" ? Panel.Notifications : Panel.None;
+            case "XamlExplorerHostIslandWindow":
+                return CoversScreen(fg) ? Panel.TaskView : Panel.None; // small flyouts share the class
+            default: return Panel.None;
+        }
+    }
+
+    /// <summary>Task View (Win+Tab) fills the screen; Windows' smaller flyouts use the same window class.</summary>
+    public static bool TaskViewOpen() => PanelKind(GetForegroundWindow()) == Panel.TaskView;
+
+    static bool CoversScreen(IntPtr h)
+    {
+        if (!GetWindowRect(h, out var r)) return false;
+        return r.Left <= 0 && r.Top <= 0 && r.Right >= GetSystemMetrics(0) && r.Bottom >= GetSystemMetrics(1);
+    }
+
+    // Quick settings above the dock: Windows anchors it to the bottom-right corner (where its taskbar's
+    // tray would be). Move it so its right edge lines up with the dock's and it sits just above it.
+    // Only while it's open: quick checks for a moment (it animates in), then slower ones, then stop.
+    static Timer? _panelTimer;
+    static int _panelTicks, _anchorRight, _anchorTop;
+
+    /// <summary>Dock's right edge and top, screen pixels (the panel's bottom-right goes there).</summary>
+    public static void PlaceQuickSettingsAbove(int right, int top)
+    {
+        _anchorRight = right; _anchorTop = top;
+        _panelTicks = 0;
+        _panelTimer ??= new Timer(_ => PanelTick());
+        _panelTimer.Change(20, 40);
+    }
+
+    static void PanelTick()
+    {
+        if (_panel != Panel.QuickSettings) { _panelTimer?.Change(Timeout.Infinite, Timeout.Infinite); return; }
+        if (++_panelTicks == 40) _panelTimer?.Change(250, 250); // settled: just keep it there (a list opening resizes it)
+        var fg = GetForegroundWindow();
+        var cls = new StringBuilder(64);
+        GetClassName(fg, cls, 64);
+        if (cls.ToString() != "ControlCenterWindow") return;
+        if (!GetWindowRect(fg, out var r)) return;
+        // the window's rectangle has invisible margins around the visible card: line the card up
+        var vis = r;
+        if (DwmGetWindowAttribute(fg, 9 /*EXTENDED_FRAME_BOUNDS*/, out var f, Marshal.SizeOf<RECT>()) == 0 && f.Right > f.Left) vis = f;
+        int dx = _anchorRight - vis.Right, dy = _anchorTop - vis.Bottom;
+        if (r.Left + dx < 0) dx = -r.Left;
+        if (Math.Abs(dx) <= 2 && Math.Abs(dy) <= 2) return;
+        SetWindowPos(fg, IntPtr.Zero, r.Left + dx, r.Top + dy, 0, 0, 0x0001 /*NOSIZE*/ | 0x0004 /*NOZORDER*/ | 0x0010 /*NOACTIVATE*/);
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
 
     /// <summary>Debug log only: which window came to the front (class and app).</summary>
     static void LogFront(IntPtr hwnd, string what)

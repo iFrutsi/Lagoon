@@ -78,6 +78,11 @@ public partial class DockWindow : Window
             if (KeepTaskbarHidden) TaskbarHider.ShowForStart();
             Keys(VK_LWIN);
         };
+        TaskViewButton.Click += (_, _) =>
+        {
+            // from Start (tablet swipe up): close it first, Task View won't open over it
+            AfterStart(_ => { EndPeek(); Keys(VK_LWIN, 0x09 /*Tab*/); });
+        };
         _net.Changed += () => Dispatcher.BeginInvoke(ShowNet);
         QuickButton.Click += (_, _) => TogglePopup(DockPopup.Kind.Controls);
         DesktopButton.Click += (_, _) => { DesktopPeek(false); ToggleDesktop(); };
@@ -170,6 +175,7 @@ public partial class DockWindow : Window
             Log.Write("dock: up with Start (tablet)");
             Peek(touch: true, overFullscreen: true);
         });
+        TaskbarHider.PanelChanged += kind => Dispatcher.InvokeAsync(() => OnWindowsPanel(kind));
         TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() =>
         {
             if (!_tucked) return;
@@ -299,6 +305,8 @@ public partial class DockWindow : Window
         if (pid == (uint)Environment.ProcessId) return false;
         var cls = new StringBuilder(64);
         GetClassName(fg, cls, 64);
+        // Task View (Win+Tab) fills the screen with its desktops row along the bottom: get out of its way
+        if (TaskbarHider.TaskViewOpen()) return true;
         if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow") return false;
         if (DwmGetWindowAttribute(fg, 9, out RECT r, Marshal.SizeOf<RECT>()) != 0) return false;
 
@@ -377,7 +385,33 @@ public partial class DockWindow : Window
         _leave.Start(); // hide again unless the pointer moves onto the dock
     }
 
-    bool InUse => _popup != null || _preview != null || _dragging;
+    // Windows' Quick settings / notifications open: the dock stays up under it
+    bool InUse => _popup != null || _preview != null || _dragging || TaskbarHider.PanelOpen;
+
+    /// <summary>Windows' Quick settings / notifications opened: bring the dock up under it (Windows' own
+    /// taskbar is see-through meanwhile) and sit Quick settings just above the dock's right end.
+    /// Task View: the dock gets out of the way of its desktops row (see ForegroundOverlapsBar).</summary>
+    void OnWindowsPanel(TaskbarHider.Panel kind)
+    {
+        if (kind is TaskbarHider.Panel.QuickSettings or TaskbarHider.Panel.Notifications)
+        {
+            Peek(touch: true);
+            if (kind == TaskbarHider.Panel.QuickSettings && !_tucked)
+            {
+                double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                int sw = GetSystemMetrics(0);
+                double bw = Bar.ActualWidth * s;
+                int right = (int)Math.Round((sw + bw) / 2);
+                int top = (int)Math.Round(_bottomPx - (BarBottom + BarH + 10) * s);
+                TaskbarHider.PlaceQuickSettingsAbove(right, top);
+            }
+            return;
+        }
+        if (kind == TaskbarHider.Panel.TaskView) { EndPeek(); CheckOverlap(); return; }
+        // closed: the dock goes back to normal in a moment (or once the pointer leaves it)
+        if (_peeking) { _leave.Stop(); _leave.Interval = TimeSpan.FromMilliseconds(600); _leave.Start(); }
+        else CheckOverlap();
+    }
 
     // ------------------------------------------------------------------ swipe down (touch)
 
