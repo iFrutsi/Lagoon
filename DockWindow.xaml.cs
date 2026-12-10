@@ -127,6 +127,7 @@ public partial class DockWindow : Window
 
         _watch.Tick += (_, _) =>
         {
+            TaskbarHider.RecheckPanel(); // backstop: a missed Quick settings / Task View change
             CheckOverlap();
             // the usable area changed (taskbar hidden/shown, posture): move to the new bottom
             var wa = new RECT();
@@ -175,7 +176,7 @@ public partial class DockWindow : Window
             Log.Write("dock: up with Start (tablet)");
             Peek(touch: true, overFullscreen: true);
         });
-        TaskbarHider.PanelChanged += kind => Dispatcher.InvokeAsync(() => OnWindowsPanel(kind));
+        TaskbarHider.PanelChanged += (kind, at) => Dispatcher.InvokeAsync(() => OnWindowsPanel(kind, at));
         TaskbarHider.EdgeRevealed += () => Dispatcher.InvokeAsync(() =>
         {
             if (!_tucked) return;
@@ -388,29 +389,48 @@ public partial class DockWindow : Window
     // Windows' Quick settings / notifications open: the dock stays up under it
     bool InUse => _popup != null || _preview != null || _dragging || TaskbarHider.PanelOpen;
 
-    /// <summary>Windows' Quick settings / notifications opened: bring the dock up under it (Windows' own
-    /// taskbar is see-through meanwhile) and sit Quick settings just above the dock's right end.
-    /// Task View: the dock gets out of the way of its desktops row (see ForegroundOverlapsBar).</summary>
-    void OnWindowsPanel(TaskbarHider.Panel kind)
+    /// <summary>Windows' Quick settings / notifications opened: bring the dock up (Windows' own taskbar is
+    /// see-through meanwhile) and raise the blob under the panel. Task View: the dock gets out of the way
+    /// of its desktops row (see ForegroundOverlapsBar).</summary>
+    void OnWindowsPanel(TaskbarHider.Panel kind, (int Left, int Right, int Bottom) at)
     {
         if (kind is TaskbarHider.Panel.QuickSettings or TaskbarHider.Panel.Notifications)
         {
+            ShowBlob(at);
             Peek(touch: true);
-            if (kind == TaskbarHider.Panel.QuickSettings && !_tucked)
-            {
-                double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
-                int sw = GetSystemMetrics(0);
-                double bw = Bar.ActualWidth * s;
-                int right = (int)Math.Round((sw + bw) / 2);
-                int top = (int)Math.Round(_bottomPx - (BarBottom + BarH + 10) * s);
-                TaskbarHider.PlaceQuickSettingsAbove(right, top);
-            }
             return;
         }
+        HideBlob();
         if (kind == TaskbarHider.Panel.TaskView) { EndPeek(); CheckOverlap(); return; }
         // closed: the dock goes back to normal in a moment (or once the pointer leaves it)
         if (_peeking) { _leave.Stop(); _leave.Interval = TimeSpan.FromMilliseconds(600); _leave.Start(); }
         else CheckOverlap();
+    }
+
+    void ShowBlob((int Left, int Right, int Bottom) at)
+    {
+        if (at.Right <= at.Left) return;
+        double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double panelW = (at.Right - at.Left) / s;
+        double w = Math.Clamp(panelW * 0.3, 90, 150);
+        PanelBlob.Width = w;
+        PanelBlob.Background = ThemeManager.Island;
+        // centred under the panel, in the gap between it and the screen's bottom edge
+        double gap = Math.Max(0, (_bottomPx - at.Bottom) / s);
+        PanelBlob.Margin = new Thickness((at.Left + at.Right) / 2.0 / s - w / 2, 0, 0, Math.Max(2, (gap - PanelBlob.Height) / 2));
+        PanelBlob.Visibility = Visibility.Visible;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BlobShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        PanelBlob.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(140)));
+    }
+
+    void HideBlob()
+    {
+        if (PanelBlob.Visibility != Visibility.Visible) return;
+        var down = new DoubleAnimation(16, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+        down.Completed += (_, _) => { if (!TaskbarHider.PanelOpen) PanelBlob.Visibility = Visibility.Collapsed; };
+        BlobShift.BeginAnimation(TranslateTransform.YProperty, down);
+        PanelBlob.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)));
     }
 
     // ------------------------------------------------------------------ swipe down (touch)

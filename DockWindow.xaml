@@ -148,6 +148,17 @@
         </Border>
         </StackPanel>
 
+        <!-- Windows' Quick settings / notifications open: a small glass blob rises from the bottom edge
+             right under it, so the panel doesn't seem to come out of nowhere. Lives in the dock's own
+             full-width strip window: nothing extra to run. Placed in code under the panel. -->
+        <Border x:Name="PanelBlob" HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="120" Height="7"
+                CornerRadius="3.5" Background="Black" BorderBrush="#40FFFFFF" BorderThickness="0.5"
+                Visibility="Collapsed" IsHitTestVisible="False" Opacity="0">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="BlobShift" Y="16"/>
+            </Border.RenderTransform>
+        </Border>
+
         <!-- home handle: shown while the dock is tucked away; tap it to bring the dock up.
              Sits at the very bottom and only the pill (plus a few px) reacts, so taps near the
              bottom of an app don't open the dock by accident. -->
