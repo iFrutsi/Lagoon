@@ -610,7 +610,7 @@ public partial class MainWindow : Window
     void StepOpen()
     {
         _stepTimer.Stop();
-        if (!Hovered) return;
+        if (!Hovered || _scrub != null) return; // dragging volume / brightness: don't open anything
         if (_mode == Mode.Mini) SetMode(Mode.Compact);
         else OpenCard();
     }
@@ -651,17 +651,26 @@ public partial class MainWindow : Window
         Island.PreviewMouseMove += (_, e) =>
         {
             if (down is not { } s || !Island.IsMouseCaptured) return;
+            if (_scrub != null) { Scrub(); return; }
             var p = e.GetPosition(Island);
+            // sideways: brightness (left half of the notch) or volume (right half), like a slider
+            if (Math.Abs(p.X - s.X) >= 14 && Math.Abs(p.X - s.X) > Math.Abs(p.Y - s.Y) * 1.5)
+            {
+                StartScrub(volume: s.X >= Island.ActualWidth / 2);
+                return;
+            }
             if (p.Y - s.Y < 18 || Math.Abs(p.X - s.X) > 60) return;
             down = null;
             Island.ReleaseMouseCapture();
             OpenCard();
         };
-        Island.PreviewMouseLeftButtonUp += (_, _) =>
+        Island.PreviewMouseLeftButtonUp += (_, e) =>
         {
             down = null;
+            if (_scrub != null) { _scrub = null; e.Handled = true; } // a drag, not a tap: the card stays shut
             if (Island.IsMouseCaptured) Island.ReleaseMouseCapture(); // a plain tap still reaches Island_Click
         };
+        Island.LostMouseCapture += (_, _) => { down = null; _scrub = null; };
 
         Point? up = null;
         CardIsland.PreviewMouseLeftButtonDown += (_, e) =>
@@ -690,6 +699,53 @@ public partial class MainWindow : Window
             if (Mouse.Captured == CardIsland) Mouse.Capture(null);
         };
     }
+
+    // ---- drag sideways on the notch: volume (right half) / brightness (left half). The level follows
+    //      the finger from where it started (about 3 px per percent) and shows in the notch as it moves.
+    //      Screen coordinates: the notch changes size under the finger as the pill comes up. ----
+
+    sealed class ScrubState { public bool Volume; public int StartX; public int Start; public int Last = -1; public double PxPerPct; public bool Ready; }
+    ScrubState? _scrub;
+
+    async void StartScrub(bool volume)
+    {
+        _stepTimer.Stop(); // a mouse hovering mid-drag mustn't open the card
+        GetCursorPos(out var at);
+        var st = new ScrubState { Volume = volume, StartX = at.X, PxPerPct = 3 * VisualTreeHelper.GetDpi(this).DpiScaleX };
+        _scrub = st;
+        if (volume) st.Start = (int)Math.Round(_audio.GetVolume() * 100);
+        else
+        {
+            // brightness: some screens (external monitors) can't be set from here
+            if (await _brightness.GetAsync() is not int b) { _scrub = null; ShowToast("", "Brightness can't be set here", ThemeManager.Foreground); return; }
+            st.Start = b;
+        }
+        st.Ready = true;
+        if (_scrub == st) Scrub();
+    }
+
+    void Scrub()
+    {
+        if (_scrub is not { Ready: true } st) return; // (brightness: still reading the level)
+        GetCursorPos(out var at);
+        int level = Math.Clamp(st.Start + (int)Math.Round((at.X - st.StartX) / st.PxPerPct), 0, 100);
+        if (level == st.Last) return;
+        st.Last = level;
+        if (st.Volume)
+        {
+            if (level > 0 && _audio.GetSpeakerMute()) _audio.SetSpeakerMute(false); // turning it up unmutes
+            _audio.SetVolume(level / 100f);
+            ShowToast(level == 0 ? "" : level < 34 ? "" : level < 67 ? "" : "", $"Volume {level}%", ThemeManager.Foreground);
+        }
+        else
+        {
+            _brightness.Set(level);
+            ShowToast("", $"Brightness {level}%", ThemeManager.Foreground);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct ScrubPoint { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out ScrubPoint p);
 
     static bool InScrollable(DependencyObject? d)
     {

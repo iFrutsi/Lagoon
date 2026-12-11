@@ -165,14 +165,17 @@ public partial class MainWindow
         else if (!charging && p <= 10 && _lowWarned < 2)
         {
             _lowWarned = 2;
-            Alert(BatteryGlyph(p), $"Battery very low · {p}%", AlertRed, evenFullscreen: true);
+            Alert(BatteryGlyph(p), $"Battery very low · {p}%{TimeLeft()}", AlertRed, evenFullscreen: true);
         }
         else if (!charging && p <= 20 && _lowWarned < 1)
         {
             _lowWarned = 1;
-            Alert(BatteryGlyph(p), $"Low battery · {p}%", AlertOrange, evenFullscreen: true);
+            Alert(BatteryGlyph(p), $"Low battery · {p}%{TimeLeft()}", AlertOrange, evenFullscreen: true);
         }
     }
+
+    /// <summary>" · 35m left" for the low-battery pills (nothing while Windows is still estimating).</summary>
+    static string TimeLeft() => BatteryEstimate.Text() is { } t && t.EndsWith(" left") ? " · " + t : "";
 
     /// <summary>Windows only knows the charge rate a few seconds after plugging in: look a few
     /// times and, while the "Charging" pill is still up, add "· full in 1h 20m" to it.</summary>
