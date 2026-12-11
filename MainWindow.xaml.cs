@@ -386,7 +386,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Over apps the line itself is the indicator: red = mic muted, green = camera,
-    /// orange = mic in use, blue = screen being captured.
+    /// orange = mic in use, blue = screen being captured, red = battery below 10% (on battery).
+    /// The resting pill turns red for the battery too, until you plug in.
     /// </summary>
     void UpdateIslandFill()
     {
@@ -398,9 +399,13 @@ public partial class MainWindow : Window
             else if (_privacy?.Camera != null) fill = CamGreen;
             else if (_privacy?.Mic != null) fill = MicOrange;
             else if (_privacy?.Screen != null) fill = ScreenBlue;
+            else if (BatteryCritical) fill = MicRed;
         }
+        else if (_mode == Mode.Compact && BatteryCritical) fill = MicRed;
         Island.Background = fill;
     }
+
+    bool BatteryCritical => _battPct is int p && p < 10 && !_battCharging;
 
     // ------------------------------------------------------------------ privacy dots & call timer
 

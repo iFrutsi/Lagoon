@@ -132,9 +132,11 @@ public partial class MainWindow
     {
         if (pct is not { } p) return;
         bool plugged = charging && !_battCharging, unplugged = !charging && _battCharging;
+        bool wasCritical = BatteryCritical;
         _battCharging = charging;
         int? before = _battPct;
         _battPct = p;
+        if (BatteryCritical != wasCritical) UpdateIslandFill(); // below 10% on battery: the notch goes red
 
         if (plugged)
         {

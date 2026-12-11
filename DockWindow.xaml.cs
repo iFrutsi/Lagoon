@@ -162,16 +162,7 @@ public partial class DockWindow : Window
         // home handle: a tap (or the start of a swipe up) brings the dock up
         // (no hover-to-open: after a tap the pointer stays parked on the pill, so hover re-opened the
         //  dock every time it tucked away - it bounced. The mouse has the bottom edge for that.)
-        Handle.PreviewMouseDown += (_, e) => { if (e.StylusDevice == null) Peek(touch: true); e.Handled = true; };
-        // touch: a tap brings the dock up; sliding sideways along the pill switches apps instead
-        // (like a phone's home bar). Decided when the finger lifts or once it has moved far enough.
-        Handle.PreviewTouchDown += (_, e) =>
-        {
-            _switchId = e.TouchDevice.Id;
-            _switchFrom = e.GetTouchPoint(this).Position;
-            _switched = false;
-            e.Handled = true; // no promoted mouse press: the tap is decided on lift
-        };
+        Handle.PreviewMouseDown += (_, e) => { Peek(touch: true); e.Handled = true; };
         // the pointer reaching the bottom edge (Windows tries to show its taskbar) -> bring up the dock
         // Explorer also slides its hidden taskbar up on its own (an app flashing for attention keeps
         // doing it every few seconds), so only a pointer/finger actually near the bottom counts, and
@@ -206,7 +197,6 @@ public partial class DockWindow : Window
         DockGrab.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            if (_switched) { _switched = false; return; } // that was a sideways slide switching apps, not a tap
             if (!_tucked) PushDown(closeStart: true);
         };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -463,48 +453,8 @@ public partial class DockWindow : Window
     int? _swipeId;
     readonly DispatcherTimer _swipeGuard = new() { Interval = TimeSpan.FromMilliseconds(1500) };
 
-    // ---- app switcher: slide sideways along the home pill (dock tucked) or the grab pill (tablet, dock
-    //      open). Each ~50 px is one app along the dock's open apps; right = the one to the left. ----
-    int? _switchId;
-    Point _switchFrom;
-    bool _switched;
-
-    void InitAppSwitcher()
-    {
-        PreviewTouchMove += (_, e) =>
-        {
-            if (e.TouchDevice.Id != _switchId) return;
-            var at = e.GetTouchPoint(this).Position;
-            double dx = at.X - _switchFrom.X, dy = Math.Abs(at.Y - _switchFrom.Y);
-            if (Math.Abs(dx) < 50 || Math.Abs(dx) < dy * 1.5) return;
-            SwitchApp(dx > 0 ? -1 : 1);
-            _switched = true;
-            _switchFrom = at; // keep sliding: the next one
-            e.Handled = true;
-        };
-        PreviewTouchUp += (_, e) =>
-        {
-            if (e.TouchDevice.Id != _switchId) return;
-            _switchId = null;
-            if (!_switched && _tucked) Peek(touch: true); // just a tap on the pill
-        };
-        LostTouchCapture += (_, e) => { if (e.TouchDevice.Id == _switchId) _switchId = null; };
-    }
-
-    void SwitchApp(int step)
-    {
-        var open = _apps.Apps.Where(a => a.Running && a.Windows.Count > 0).ToList();
-        if (open.Count == 0) return;
-        var fg = GetForegroundWindow();
-        int i = open.FindIndex(a => a.Windows.Contains(fg));
-        var next = open[i < 0 ? 0 : ((i + step) % open.Count + open.Count) % open.Count];
-        Log.Write($"dock: switch app ({step}) -> {next.Name}");
-        AfterStart(_ => _apps.ActivateWindow(next.Windows[0]));
-    }
-
     void InitSwipeDown()
     {
-        InitAppSwitcher();
         _swipeGuard.Tick += (_, _) => EndSwipe(_swipeDy);
         PreviewTouchDown += (_, e) =>
         {
@@ -513,8 +463,6 @@ public partial class DockWindow : Window
             _swipeFrom = e.GetTouchPoint(this).Position;
             var g = e.GetTouchPoint(DockGrab).Position;
             _swipeOnGrab = DockGrab.IsVisible && g.X >= 0 && g.Y >= 0 && g.X <= DockGrab.ActualWidth && g.Y <= DockGrab.ActualHeight;
-            // the grab pill also slides sideways to switch apps
-            if (_swipeOnGrab) { _switchId = e.TouchDevice.Id; _switchFrom = _swipeFrom.Value; _switched = false; }
             _swiping = false;
             _swipeGuard.Stop(); _swipeGuard.Start();
         };
