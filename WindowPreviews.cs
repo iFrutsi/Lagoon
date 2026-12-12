@@ -108,7 +108,8 @@ public sealed class WindowPreviews : Window
             Child = big,
         };
 
-        var stack = new StackPanel();
+        // fixed width: in a sideways row a long title would otherwise stretch the tile past the card
+        var stack = new StackPanel { Width = _thumbW };
         stack.Children.Add(head);
         stack.Children.Add(box);
 
