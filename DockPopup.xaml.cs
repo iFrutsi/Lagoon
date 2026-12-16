@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using NotchApp.Services;
 
 namespace NotchApp;
@@ -52,12 +53,89 @@ public partial class DockPopup : Window
         ClearAll.Click += (_, _) => { NotificationsService.ClearAll(); NotesList.Children.Clear(); NotesEmpty.Visibility = Visibility.Visible; };
     }
 
+    int _homeX, _homeY, _hPx; // where the card normally sits, in screen pixels
+
     void Place()
     {
         double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
         int screenW = GetSystemMetrics(0);
-        int w = (int)Math.Round(Width * s), h = (int)Math.Round(Height * s);
-        SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, (screenW - w) / 2, (int)Math.Round(_bottomDip * s) - h, w, h, 0x14);
+        int w = (int)Math.Round(Width * s);
+        _hPx = (int)Math.Round(Height * s);
+        _homeX = (screenW - w) / 2;
+        _homeY = (int)Math.Round(_bottomDip * s) - _hPx;
+        SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, _homeX, _homeY, w, _hPx, 0x14);
+    }
+
+    // ------------------------------------------------------------------ touch keyboard
+
+    TouchKeyboard? _kb;
+    FrameworkElement? _typingIn;   // the box you're typing in (a Wi-Fi password)
+    int _lift, _liftFrom, _liftTo; // pixels the card is raised above its home
+    int? _kbTop;
+    DispatcherTimer? _liftTimer;
+    DateTime _liftStart;
+
+    /// <summary>Typing in this card: from now on, rise above the touch keyboard whenever it comes up.</summary>
+    void WatchKeyboard(FrameworkElement field)
+    {
+        _typingIn = field;
+        if (_kb != null) return;
+        _kb = new TouchKeyboard(new WindowInteropHelper(this).Handle, Dispatcher);
+        _kb.Changed += OnKeyboard;
+        Closed += (_, _) => { _kb?.Dispose(); _kb = null; _liftTimer?.Stop(); };
+    }
+
+    void OnKeyboard(int? top)
+    {
+        if (_closing || top == _kbTop) return; // Windows often says "hiding" twice
+        _kbTop = top;
+        double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        int lift = 0;
+        if (top is int kt)
+        {
+            int over = _homeY + _hPx - (kt - (int)Math.Round(12 * s));
+            // rise until the card clears the keyboard, but never past the top of the screen
+            if (over > 0) lift = Math.Max(0, Math.Min(over, _homeY - (int)Math.Round(8 * s)));
+        }
+        Log.Write($"dock card: touch keyboard {(top is int t ? $"up (top {t}px)" : "down")}, card raised {lift}px");
+        SlideTo(lift);
+    }
+
+    /// <summary>Glide the card up or down with the keyboard (moves the window only while it slides).</summary>
+    void SlideTo(int lift)
+    {
+        _liftFrom = _lift;
+        _liftTo = lift;
+        _liftStart = DateTime.UtcNow;
+        if (_liftTimer == null)
+        {
+            _liftTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+            _liftTimer.Tick += (_, _) =>
+            {
+                double p = Math.Min(1, (DateTime.UtcNow - _liftStart).TotalMilliseconds / 220);
+                double e = 1 - Math.Pow(1 - p, 3); // ease out
+                _lift = (int)Math.Round(_liftFrom + (_liftTo - _liftFrom) * e);
+                SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, _homeX, _homeY - _lift, 0, 0, 0x15 /*NOSIZE|NOZORDER|NOACTIVATE*/);
+                if (p < 1) return;
+                _liftTimer!.Stop();
+                if (_kbTop is int kt) KeepFieldInView(kt);
+            };
+        }
+        _liftTimer.Stop();
+        _liftTimer.Start();
+    }
+
+    /// <summary>If the card can't fully clear the keyboard, scroll its list so the box you type in shows.</summary>
+    void KeepFieldInView(int kbTop)
+    {
+        if (_typingIn is not { IsVisible: true } field) return;
+        ScrollViewer? sv = null;
+        for (DependencyObject? d = field; d != null && sv == null; d = VisualTreeHelper.GetParent(d)) sv = d as ScrollViewer;
+        if (sv == null) return;
+        double s = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double fieldBottom = field.PointToScreen(new Point(0, field.ActualHeight)).Y;
+        double over = fieldBottom - (kbTop - 10 * s);
+        if (over > 0) sv.ScrollToVerticalOffset(sv.VerticalOffset + over / s);
     }
 
     void Animate(bool show)
@@ -536,13 +614,14 @@ public partial class DockPopup : Window
                 password.Visibility = Visibility.Visible;
                 SetActionText("Join");
                 WindowUtil.SetActivatable(this, true);
+                WatchKeyboard(password);
                 bool got = WindowUtil.TakeKeyboard(this);
                 password.Focus();
                 Log.Write($"wifi: password box open, keyboard {(got ? "ours" : "NOT ours")}");
             }
         };
         // tapping into the box also claims the keyboard (in case another app took it back meanwhile)
-        password.PreviewMouseDown += (_, _) => { WindowUtil.SetActivatable(this, true); WindowUtil.TakeKeyboard(this); };
+        password.PreviewMouseDown += (_, _) => { WindowUtil.SetActivatable(this, true); WatchKeyboard(password); WindowUtil.TakeKeyboard(this); };
         password.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Escape)

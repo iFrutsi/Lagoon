@@ -327,7 +327,10 @@ public static class TaskbarHider
 
     static int _autoHideChecking;
 
-    public static bool InTabletPosture => GetSystemMetrics(0x2003 /*SM_CONVERTIBLESLATEMODE*/) == 0;
+    // Many desktop PCs report "slate mode" (0) too, as they have no fold sensor: only a PC with a
+    // touchscreen can really be held as a tablet (Chrome checks the same way).
+    static readonly bool HasTouch = GetSystemMetrics(95 /*SM_MAXIMUMTOUCHES*/) > 0;
+    public static bool InTabletPosture => HasTouch && GetSystemMetrics(0x2003 /*SM_CONVERTIBLESLATEMODE*/) == 0;
 
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
 
