@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Lagoon</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Lagoon</Product>
     <AssemblyTitle>Lagoon</AssemblyTitle>
     <RootNamespace>NotchApp</RootNamespace>
