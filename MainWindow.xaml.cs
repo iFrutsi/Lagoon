@@ -195,7 +195,7 @@ public partial class MainWindow : Window
     /// <summary>The dock's quick settings use the same code as the notch, and update the notch too.</summary>
     QuickControls BuildQuickControls() => new()
     {
-        Ready = () => _radios.WifiOn == null && _radios.BluetoothOn == null ? _radios.InitAsync() : Task.CompletedTask,
+        Ready = () => _radios.Complete ? Task.CompletedTask : _radios.InitAsync(), // one missing: look again
         WifiOn = () => _radios.WifiOn,
         BluetoothOn = () => _radios.BluetoothOn,
         SetWifi = on => _radios.SetAsync(RadioKind.WiFi, on),
@@ -1181,6 +1181,7 @@ public partial class MainWindow : Window
 
     async void RefreshControls()
     {
+        if (!_radios.Complete) await _radios.InitAsync(); // a radio that wasn't ready at start
         _syncingUi = true;
         VolumeSlider.Value = Math.Round(_audio.GetVolume() * 100);
         MuteToggle.IsChecked = _audio.GetSpeakerMute();
