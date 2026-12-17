@@ -79,7 +79,7 @@ public partial class DockPopup : Window
     void WatchKeyboard(FrameworkElement field)
     {
         _typingIn = field;
-        if (_kb != null) return;
+        if (_kb != null || !Device.TouchOn) return; // PC mode: no touch keyboard to rise above
         _kb = new TouchKeyboard(new WindowInteropHelper(this).Handle, Dispatcher);
         _kb.Changed += OnKeyboard;
         Closed += (_, _) => { _kb?.Dispose(); _kb = null; _liftTimer?.Stop(); };
@@ -217,7 +217,12 @@ public partial class DockPopup : Window
         QVolume.Value = c.Volume();
 
         // connectivity
-        QWifi.Click += async (_, _) => { await c.SetWifi(QWifi.IsChecked == true); SyncToggles(); };
+        QWifi.Click += async (_, _) =>
+        {
+            // on a cable the tile is Ethernet: nothing to switch, it opens the Ethernet page
+            if (_eth != null) { SyncToggles(); ShowPage(EthernetView, LoadEthernet); return; }
+            await c.SetWifi(QWifi.IsChecked == true); SyncToggles();
+        };
         QBluetooth.Click += async (_, _) => { await c.SetBluetooth(QBluetooth.IsChecked == true); SyncToggles(); };
         QBluetooth.MouseRightButtonUp += (_, e) => { ShowBluetooth(); e.Handled = true; };
         QBtDevices.Click += (_, _) => ShowBluetooth();
@@ -263,7 +268,16 @@ public partial class DockPopup : Window
         BtSettings.Click += (_, _) => Open("ms-settings:bluetooth");
 
         // Wi-Fi page
-        QWifiList.Click += (_, _) => ShowPage(WifiView, () => _ = LoadWifi());
+        QWifiList.Click += (_, _) =>
+        {
+            if (_eth != null) ShowPage(EthernetView, LoadEthernet);
+            else ShowPage(WifiView, () => _ = LoadWifi());
+        };
+
+        // Ethernet page
+        EthBack.Click += (_, _) => { ShowPage(ControlsView, null); SyncToggles(); };
+        EthWifi.Click += (_, _) => ShowPage(WifiView, () => _ = LoadWifi());
+        EthSettings.Click += (_, _) => Open("ms-settings:network-ethernet");
         WifiBack.Click += (_, _) => { ShowPage(ControlsView, null); SyncToggles(); };
         WifiPower.Click += async (_, _) => { await c.SetWifi(WifiPower.IsChecked == true); await LoadWifi(); };
         // refresh: a fresh Wi-Fi scan / re-read of the paired devices, with the arrow spinning meanwhile
@@ -299,6 +313,7 @@ public partial class DockPopup : Window
         {
             case "bluetooth": ShowBluetooth(); break;
             case "wifi": ShowPage(WifiView, () => _ = LoadWifi()); break;
+            case "ethernet": ShowPage(EthernetView, LoadEthernet); break;
             case "sound": ShowPage(SoundView, LoadSound); break;
         }
     }
@@ -306,8 +321,26 @@ public partial class DockPopup : Window
     void SyncToggles()
     {
         var c = _controls!;
-        QWifi.IsEnabled = c.WifiOn() != null;
-        QWifi.IsChecked = c.WifiOn() == true;
+        _eth = EthernetLink.Read(); // read once here (opening the card, after a tap): no polling
+        if (_eth != null)
+        {
+            // a cable is in: the tile becomes Ethernet (always "on"; it opens the Ethernet page)
+            QWifi.IsEnabled = true;
+            QWifi.IsChecked = true;
+            QWifiIcon.Text = "";
+            QWifiTitle.Text = "Ethernet";
+            QWifi.ToolTip = "Ethernet · click for details";
+            QWifiList.ToolTip = "Ethernet details";
+        }
+        else
+        {
+            QWifi.IsEnabled = c.WifiOn() != null;
+            QWifi.IsChecked = c.WifiOn() == true;
+            QWifiIcon.Text = "";
+            QWifiTitle.Text = "Wi-Fi";
+            QWifi.ToolTip = "Click to turn on/off · › for networks";
+            QWifiList.ToolTip = "Wi-Fi networks";
+        }
         QBluetooth.IsEnabled = c.BluetoothOn() != null;
         QBluetooth.IsChecked = c.BluetoothOn() == true;
         QMute.IsChecked = c.Muted();
@@ -315,7 +348,8 @@ public partial class DockPopup : Window
         QMic.IsChecked = c.MicMuted();
 
         // macOS-style status lines under each title
-        QWifiSub.Text = c.WifiOn() == true ? WifiName() ?? "On" : c.WifiOn() == false ? "Off" : "Unavailable";
+        QWifiSub.Text = _eth != null ? (_eth.Internet ? "Connected" : "No internet")
+            : c.WifiOn() == true ? WifiName() ?? "On" : c.WifiOn() == false ? "Off" : "Unavailable";
         QBtSub.Text = c.BluetoothOn() == true ? ConnectedAudioDevice() ?? "On" : c.BluetoothOn() == false ? "Off" : "Unavailable";
         QMicSub.Text = !c.HasMic() ? "None" : c.MicMuted() ? "Muted" : "On";
         QMuteSub.Text = c.Muted() ? "Muted" : "On";
@@ -488,9 +522,37 @@ public partial class DockPopup : Window
 
     void ShowPage(FrameworkElement page, Action? load)
     {
-        foreach (var v in new FrameworkElement[] { ControlsView, BluetoothView, WifiView, SoundView })
+        foreach (var v in new FrameworkElement[] { ControlsView, BluetoothView, WifiView, EthernetView, SoundView })
             v.Visibility = v == page ? Visibility.Visible : Visibility.Collapsed;
         load?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ Ethernet
+
+    EthernetLink? _eth;
+
+    void LoadEthernet()
+    {
+        var e = _eth = EthernetLink.Read();
+        if (e == null)
+        {
+            // cable pulled while the card was open
+            EthName.Text = "Not connected";
+            EthStatus.Text = "Plug in a cable, or use Wi-Fi";
+            EthAdapter.Text = EthSpeed.Text = EthIp.Text = "—";
+            EthDot.Background = (Brush)FindResource("ChipOff");
+        }
+        else
+        {
+            EthName.Text = e.Name;
+            EthStatus.Text = e.Internet ? "Connected" : "Connected · no internet";
+            EthAdapter.Text = e.Adapter;
+            EthSpeed.Text = EthernetLink.Speed(e.SpeedBps);
+            EthIp.Text = e.Ipv4 ?? "—";
+            EthDot.Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF));
+        }
+        // a Wi-Fi radio is there too: offer its networks
+        EthWifi.Visibility = _controls!.WifiOn() != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ------------------------------------------------------------------ Wi-Fi networks

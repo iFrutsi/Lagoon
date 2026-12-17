@@ -4,6 +4,9 @@ using Microsoft.Win32;
 
 namespace NotchApp.Services;
 
+/// <summary>Search on the dock: Off (default), an icon, or a search bar.</summary>
+public enum DockSearch { Off = 0, Icon = 1, Bar = 2 }
+
 // Older saved values (2 = White, 3 = Liquid glass, both removed) fall back to Black.
 public enum Theme { Black = 0, Glass = 1 }
 
@@ -27,9 +30,14 @@ public sealed class AppSettings
     /// <summary>Countdown timer length (Timer tab presets / Controls tab button).</summary>
     public int TimerMinutes { get; set; } = 25;
 
+    /// <summary>Settings > Device: Auto, PC, Touch or 360. Applied when Lagoon starts.</summary>
+    public DeviceMode Device { get; set; } = DeviceMode.Auto;
+
     public bool DockEnabled { get; set; }
     /// <summary>Set the Windows taskbar to auto-hide while the dock is on.</summary>
     public bool HideTaskbar { get; set; }
+    /// <summary>Search on the dock. Off for a new install.</summary>
+    public DockSearch DockSearch { get; set; } = DockSearch.Off;
     /// <summary>The taskbar's own auto-hide setting before we changed it (null = we haven't).</summary>
     public bool? TaskbarRestoreTo { get; set; }
     /// <summary>The taskbar alignment before we centred it (null = we haven't).</summary>
@@ -38,6 +46,8 @@ public sealed class AppSettings
     public int? TabletAutoHideRestoreTo { get; set; }
     /// <summary>"Optimize taskbar for touch interactions" before we turned it off (null = we haven't, -1 = it was unset).</summary>
     public int? TouchTaskbarRestoreTo { get; set; }
+    /// <summary>The taskbar's search style before we set it to the icon (null = we haven't, -1 = it was unset).</summary>
+    public int? SearchModeRestoreTo { get; set; }
     /// <summary>Battery saver's "turn on at" charge levels before the Control Center tile switched it on (null = untouched).</summary>
     public int? SaverThresholdRestoreTo { get; set; }
     public int? SaverThresholdRestoreToAC { get; set; }

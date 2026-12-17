@@ -106,15 +106,23 @@ public sealed class PrivacyWatcher : IDisposable
             if (app?.GetValue("LastUsedTimeStart") is not long start || start <= 0) continue;
             if (app.GetValue("LastUsedTimeStop") is long stop && stop != 0) continue;
 
-            string? path = packaged ? null : name.Replace('#', '\\');
-            // A crashed desktop app can leave Stop at 0 forever: only trust it if it's still running.
-            if (path != null && !IsRunning(path)) continue;
-
             var since = DateTime.FromFileTime(start);
+            // A crashed or updated app can leave Stop at 0 forever. Nothing can still be in use from
+            // before Windows started, so those records are stale (old Discord versions left months-old ones).
+            if (since < BootTime) continue;
+
+            string? path = packaged ? null : name.Replace('#', '\\');
+            // Desktop app: that exact exe must still exist (an updated app moves to a new folder, and the
+            // new version runs under the same process name) and be running.
+            if (path != null && (!File.Exists(path) || !IsRunning(path))) continue;
+
             if (best == null || since < best.Since)
                 best = new Usage(packaged ? PackagedName(name) : DesktopName(path!), since);
         }
     }
+
+    /// <summary>When Windows started (a minute of slack for the clock).</summary>
+    static DateTime BootTime => DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64) - TimeSpan.FromMinutes(1);
 
     static bool IsRunning(string exePath)
     {

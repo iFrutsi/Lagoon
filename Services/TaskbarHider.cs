@@ -30,6 +30,16 @@ public static class TaskbarHider
 
     static DateTime _startGraceUntil;
 
+    /// <summary>The Windows key was part of a shortcut (Win+D, Win+Tab...): Start won't open, so end the
+    /// grace ShowForStart gave it and hide the taskbar again right away.</summary>
+    public static void CancelStartShow()
+    {
+        if (_startGraceUntil == default || StartIsOpen()) return;
+        _startGraceUntil = default;
+        Log.Write("Windows-key shortcut: taskbar put away");
+        EnforceHidden();
+    }
+
     /// <summary>Start is open, or closed just now (a tap on the dock takes focus away from Start, which
     /// closes it before the tap's Click arrives). Either way a Start press now means "close", not "open".</summary>
     public static bool StartOpenOrJustClosed => StartIsOpen() || DateTime.Now - _startClosedAt < TimeSpan.FromMilliseconds(600);
@@ -55,6 +65,9 @@ public static class TaskbarHider
         // Start opened any way at all (key, dock, touch gesture): see-through taskbar under it, centred
         if (opened && _showHook != IntPtr.Zero) { SetInvisible(true); CentreStartSoon(); }
         if (opened) StartOpened?.Invoke();
+        // Search in front: opened directly, or Start handing over to it once you type
+        if (start && hwnd != _searchFg && IsSearchHost(hwnd)) { _searchFg = hwnd; SearchOpened?.Invoke(hwnd); }
+        if (closed) { _searchFg = IntPtr.Zero; StartClosed?.Invoke(); }
         // the window Windows just brought to the front: asking "what's in front?" right now can still
         // answer with the previous one, and then Quick settings went unnoticed for seconds
         CheckPanel(start, hwnd);
@@ -292,6 +305,21 @@ public static class TaskbarHider
     /// <summary>Start opened (any way: key, dock, the tablet swipe up over a fullscreen app).</summary>
     public static event Action? StartOpened;
 
+    /// <summary>Windows Search came to the front (its window): the dock's search bar follows what's typed.</summary>
+    public static event Action<IntPtr>? SearchOpened;
+
+    /// <summary>Start or Search closed.</summary>
+    public static event Action? StartClosed;
+
+    static IntPtr _searchFg;
+
+    static bool IsSearchHost(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return p.ProcessName == "SearchHost"; }
+        catch { return false; }
+    }
+
     /// <summary>The user asked for the taskbar (bottom edge / swipe up): show the dock instead.</summary>
     public static event Action? EdgeRevealed;
 
@@ -329,8 +357,9 @@ public static class TaskbarHider
 
     // Many desktop PCs report "slate mode" (0) too, as they have no fold sensor: only a PC with a
     // touchscreen can really be held as a tablet (Chrome checks the same way).
-    static readonly bool HasTouch = GetSystemMetrics(95 /*SM_MAXIMUMTOUCHES*/) > 0;
-    public static bool InTabletPosture => HasTouch && GetSystemMetrics(0x2003 /*SM_CONVERTIBLESLATEMODE*/) == 0;
+    // Settings > Device: PC mode has no touch, PC and Touch modes no tablet posture at all
+    public static bool HasTouch => Device.TouchOn;
+    public static bool InTabletPosture => Device.TabletOn && GetSystemMetrics(0x2003 /*SM_CONVERTIBLESLATEMODE*/) == 0;
 
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
 
@@ -501,6 +530,33 @@ public static class TaskbarHider
             SendMessageTimeout((IntPtr)0xFFFF, 0x001A /*WM_SETTINGCHANGE*/, IntPtr.Zero, "TraySettings", 0x2, 1000, out _);
         }
     }
+
+    /// <summary>
+    /// The taskbar's search style (SearchboxTaskbarMode): 0 hidden, 1 icon, 2 search box, 3 icon and label;
+    /// -1 = not set (Windows default). With the search box, Win+S types into a field drawn where the
+    /// taskbar's box sits (bottom-left, over the dock), so while the dock hides the taskbar it's set to
+    /// the icon: Search then opens as one panel with its own box. Setting -1 deletes the value.
+    /// </summary>
+    public static int SearchMode
+    {
+        get
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(SearchKey);
+            return k?.GetValue("SearchboxTaskbarMode") is int v ? v : -1;
+        }
+        set
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(SearchKey, writable: true);
+            if (k == null) return;
+            var cur = k.GetValue("SearchboxTaskbarMode") is int c ? c : -1;
+            if (cur == value) return;
+            if (value < 0) k.DeleteValue("SearchboxTaskbarMode", false);
+            else k.SetValue("SearchboxTaskbarMode", value, Microsoft.Win32.RegistryValueKind.DWord);
+            SendMessageTimeout((IntPtr)0xFFFF, 0x001A /*WM_SETTINGCHANGE*/, IntPtr.Zero, "TraySettings", 0x2, 1000, out _);
+        }
+    }
+
+    const string SearchKey = @"Software\Microsoft\Windows\CurrentVersion\Search";
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);

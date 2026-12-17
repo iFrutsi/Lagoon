@@ -82,8 +82,9 @@ public partial class App : Application
         // --after-hang: started by the freeze guard of a frozen Lagoon that is ending right now,
         // so wait (up to 10 s) for it to let go instead of quitting as a second copy
         bool afterHang = e.Args.Contains("--after-hang");
+        bool restart = e.Args.Contains("--restart"); // Settings > Device > Restart: the old copy is quitting
         _single = new Mutex(true, "Lagoon.SingleInstance", out bool first);
-        if (!first && afterHang)
+        if (!first && (afterHang || restart))
         {
             try { first = _single.WaitOne(10000); }
             catch (AbandonedMutexException) { first = true; } // the frozen copy was ended: it's ours now
@@ -102,6 +103,8 @@ public partial class App : Application
         try
         {
             var s = Services.AppSettings.Load();
+            // PC / Touch / 360: decided before any window, so PC mode never loads the touch input stack
+            Services.Device.Init(s.Device);
             if (s.DockEnabled && s.HideTaskbar && s.TaskbarRestoreTo != null) Services.TaskbarHider.Hide();
         }
         catch { }
@@ -132,6 +135,13 @@ public partial class App : Application
         // the installer / uninstaller asks us to quit: the normal Quit, so everything is put back
         _quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName);
         ThreadPool.RegisterWaitForSingleObject(_quit, (_, _) => Dispatcher.BeginInvoke(() => Shutdown()), null, Timeout.Infinite, executeOnlyOnce: true);
+    }
+
+    /// <summary>Start a new copy and quit this one (the new one waits for this one to finish quitting).</summary>
+    public static void Restart()
+    {
+        try { System.Diagnostics.Process.Start(Environment.ProcessPath!, "--restart"); } catch { return; }
+        Current.Shutdown();
     }
 
     const string WakeName = "Lagoon.OpenedAgain";

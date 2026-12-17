@@ -41,6 +41,35 @@ public partial class DockWindow : Window
 
     bool _tucked, _peeking;
     public bool KeepTaskbarHidden { get; set; }
+
+    /// <summary>Settings > Dock > Search: none, an icon beside Task View, or a search bar.</summary>
+    public void SetSearch(DockSearch style)
+    {
+        SearchIconButton.Visibility = style == DockSearch.Icon ? Visibility.Visible : Visibility.Collapsed;
+        SearchBarButton.Visibility = style == DockSearch.Bar ? Visibility.Visible : Visibility.Collapsed;
+        Dispatcher.BeginInvoke(FitApps, System.Windows.Threading.DispatcherPriority.Loaded); // the bar takes room from the apps
+        _searchBar = style == DockSearch.Bar;
+        if (!_searchBar && _mirroring) { _mirroring = false; SearchMirror.Stop(); ShowSearchText(""); }
+    }
+
+    bool _searchBar;      // the search-bar style is on (set from the hook thread's events too: read only)
+    bool _mirroring;      // the bar is showing Search's text right now
+    bool SearchBarOn => Volatile.Read(ref _searchBar);
+
+    /// <summary>The query typed in Windows Search, or "" for the grey "Search" placeholder.</summary>
+    void ShowSearchText(string text)
+    {
+        if (text.Length == 0)
+        {
+            SearchBarText.Text = "Search";
+            SearchBarText.SetResourceReference(TextBlock.ForegroundProperty, "Subtle");
+        }
+        else
+        {
+            SearchBarText.Text = text;
+            SearchBarText.SetResourceReference(TextBlock.ForegroundProperty, "FgBrush");
+        }
+    }
     /// <summary>Wi-Fi, Bluetooth, sound... shared with the notch (set by MainWindow).</summary>
     public QuickControls? Controls { get; set; }
 
@@ -83,6 +112,34 @@ public partial class DockWindow : Window
             // from Start (tablet swipe up): close it first, Task View won't open over it
             AfterStart(_ => { EndPeek(); Keys(VK_LWIN, 0x09 /*Tab*/); });
         };
+        // Search: Windows' own search (Win+S). Like Start it only opens with the taskbar on screen.
+        // Open (Start or Search): the tap closes it.
+        void OpenSearch()
+        {
+            if (TaskbarHider.StartOpenOrJustClosed)
+            {
+                if (TaskbarHider.StartIsOpen()) Keys(0x1B /*Esc*/);
+                return;
+            }
+            if (KeepTaskbarHidden) TaskbarHider.ShowForStart();
+            Keys(VK_LWIN, (byte)'S');
+        }
+        SearchIconButton.Click += (_, _) => OpenSearch();
+        SearchBarButton.Click += (_, _) => OpenSearch();
+        // search-bar style: while Windows Search is open, the bar shows what's typed there
+        TaskbarHider.SearchOpened += hwnd =>
+        {
+            if (!SearchBarOn) return;
+            Dispatcher.BeginInvoke(() => _mirroring = true);
+            SearchMirror.Start(hwnd, text => Dispatcher.BeginInvoke(() => { if (_mirroring) ShowSearchText(text); }));
+        };
+        TaskbarHider.StartClosed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_mirroring) return;
+            _mirroring = false;
+            SearchMirror.Stop();
+            ShowSearchText("");
+        });
         _net.Changed += () => Dispatcher.BeginInvoke(ShowNet);
         QuickButton.Click += (_, _) => TogglePopup(DockPopup.Kind.Controls);
         DesktopButton.Click += (_, _) => { DesktopPeek(false); ToggleDesktop(); };
@@ -151,6 +208,8 @@ public partial class DockWindow : Window
             // a card of the dock is open (Control Center, calendar...), a preview or a drag: stay up while
             // it's in use (typing a Wi-Fi password takes a while); look again in a moment
             if (InUse) { _leave.Interval = TimeSpan.FromSeconds(1.5); _leave.Start(); return; }
+            // mouse still down on the bottom edge (beside the dock): stay up, look again shortly
+            if (!_touchPeek && PointerAtBottomEdge()) { _leave.Interval = TimeSpan.FromMilliseconds(300); _leave.Start(); return; }
             if (!IsMouseOver || _touchPeek) EndPeek();
         };
         // mouse only: a finger lifting also "leaves" the window, which tucked a touch-opened dock within a
@@ -186,13 +245,15 @@ public partial class DockWindow : Window
             // tablet: a swipe up from the edge ends a little above it; laptop: only the very edge counts
             double reach = TaskbarHider.InTabletPosture ? 60 * s : 3;
             if (p.y < GetSystemMetrics(1) - reach) { Log.Write("dock: taskbar popped up, pointer not near the bottom: ignored"); return; }
-            if (!UnderDock(p.x)) { Log.Write("dock: taskbar popped up, pointer not under the dock: ignored"); return; }
+            // tablet: the swipe has to come up under the dock; mouse: anywhere along the bottom, like Windows
+            if (TaskbarHider.InTabletPosture && !UnderDock(p.x)) { Log.Write("dock: taskbar popped up, pointer not under the dock: ignored"); return; }
             if (p.x == _lastReveal.x && p.y == _lastReveal.y) { Log.Write("dock: taskbar popped up, pointer hasn't moved: ignored"); return; }
             _lastReveal = p;
-            Peek(touch: true);
+            // no touchscreen (desktop): it was the mouse, so it stays up while the pointer is down there
+            Peek(touch: TaskbarHider.HasTouch);
         });
 
-        InitSwipeDown();
+        if (Device.TabletOn) InitSwipeDown(); // the swipe that pushes the dock away is a tablet gesture
         // the grab pill: a tap puts the dock away too
         DockGrab.MouseLeftButtonUp += (_, e) =>
         {
@@ -342,16 +403,17 @@ public partial class DockWindow : Window
         if (TaskbarHider.InTabletPosture) { _edgeSince = DateTime.MinValue; return; }
         if (!GetCursorPos(out var p)) return;
         int sh = GetSystemMetrics(1);
-        // only the very bottom, under the dock (not the whole width of the screen), and held there a
-        // moment: passing by on the way to an app's bottom bar doesn't open it.
-        // A pointer parked at the edge must not re-open the dock forever.
-        bool atEdge = p.y >= sh - 2 && UnderDock(p.x) && (p.x != _parked.x || p.y != _parked.y);
+        // the very bottom pixels, anywhere along the screen, like Windows' auto-hide taskbar: up at once
+        // (the timer's 80 ms tick is the only wait). A pointer parked at the edge must not re-open it forever.
+        bool atEdge = p.y >= sh - 2 && (p.x != _parked.x || p.y != _parked.y);
         if (!atEdge) { _edgeSince = DateTime.MinValue; return; }
-        if (_edgeSince == DateTime.MinValue) { _edgeSince = DateTime.Now; return; }
-        if (DateTime.Now - _edgeSince < TimeSpan.FromMilliseconds(220)) return;
         _edgeSince = DateTime.MinValue;
         Peek(touch: false);
     }
+
+    /// <summary>Mouse resting on the screen's bottom edge (where the dock came up from): keep it up,
+    /// as Windows keeps its auto-hide taskbar up while the pointer is down there.</summary>
+    bool PointerAtBottomEdge() => !TaskbarHider.InTabletPosture && GetCursorPos(out var p) && p.y >= GetSystemMetrics(1) - 2;
 
     DateTime _edgeSince = DateTime.MinValue;
 

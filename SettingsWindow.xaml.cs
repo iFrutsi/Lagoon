@@ -24,6 +24,11 @@ public partial class SettingsWindow : Window
         DockSwitch.IsChecked = settings.DockEnabled;
         HideTaskbarSwitch.IsChecked = settings.HideTaskbar;
         HideTaskbarSwitch.IsEnabled = settings.DockEnabled;
+        (settings.DockSearch switch { DockSearch.Icon => SearchIcon, DockSearch.Bar => SearchBar, _ => SearchOff }).IsChecked = true;
+        SearchPicker.IsEnabled = settings.DockEnabled;
+        (settings.Device switch { DeviceMode.Pc => DevicePc, DeviceMode.Touch => DeviceTouch, DeviceMode.Convertible => Device360, _ => DeviceAuto })
+            .IsChecked = true;
+        ShowDeviceHint();
 
         (settings.Theme == Theme.Glass ? ThemeGlass : ThemeBlack).IsChecked = true;
         StartupSwitch.IsChecked = AppSettings.StartWithWindows;
@@ -57,6 +62,39 @@ public partial class SettingsWindow : Window
         _settings.DockEnabled = DockSwitch.IsChecked == true;
         _settings.HideTaskbar = HideTaskbarSwitch.IsChecked == true;
         HideTaskbarSwitch.IsEnabled = _settings.DockEnabled;
+        SearchPicker.IsEnabled = _settings.DockEnabled;
+        _settings.Save();
+        _applyDock();
+    }
+
+    void Device_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.Device = sender == DevicePc ? DeviceMode.Pc : sender == DeviceTouch ? DeviceMode.Touch
+            : sender == Device360 ? DeviceMode.Convertible : DeviceMode.Auto;
+        _settings.Save();
+        ShowDeviceHint();
+    }
+
+    void ShowDeviceHint()
+    {
+        DeviceHint.Text = _settings.Device switch
+        {
+            DeviceMode.Pc => "Mouse and keyboard. Touch support isn't loaded at all, the lightest option",
+            DeviceMode.Touch => "Touchscreen laptop: touch and the touch keyboard, no tablet mode",
+            DeviceMode.Convertible => "2-in-1 that folds: touch, the touch keyboard and tablet mode",
+            _ => "Lagoon decides: no touchscreen means PC, a touchscreen means 360",
+        };
+        // what's running now vs. what's picked: a change needs a restart
+        DeviceRestart.Visibility = _settings.Device != Device.Mode ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Restart_Click(object sender, RoutedEventArgs e) => App.Restart();
+
+    void Search_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _settings.DockSearch = sender == SearchIcon ? DockSearch.Icon : sender == SearchBar ? DockSearch.Bar : DockSearch.Off;
         _settings.Save();
         _applyDock();
     }

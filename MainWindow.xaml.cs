@@ -141,6 +141,7 @@ public partial class MainWindow : Window
             _dock.Close();
             _dock = null;
         }
+        _dock?.SetSearch(_settings.DockSearch);
 
         bool hide = _settings.DockEnabled && _settings.HideTaskbar;
         if (hide)
@@ -168,6 +169,17 @@ public partial class MainWindow : Window
             TaskbarHider.TabletAutoHide = 1; // tablet/tent posture uses this one instead of normal auto-hide
             // Windows' touch taskbar (tablet posture) ignores auto-hide and reserves a strip; the normal one hides
             TaskbarHider.TouchTaskbar = 0;
+            // taskbar search box (or icon + label): Win+S would type into a field at the bottom-left, over the
+            // dock. The icon style opens Search as one panel instead. Hidden/icon are left as they are.
+            if (TaskbarHider.SearchMode is 2 or 3 or -1)
+            {
+                if (_settings.SearchModeRestoreTo == null)
+                {
+                    _settings.SearchModeRestoreTo = TaskbarHider.SearchMode; // remember the search style
+                    _settings.Save();
+                }
+                TaskbarHider.SearchMode = 1;
+            }
             TaskbarHider.Hide();
             // centred: Start and Search open in the middle, above the dock. Only nudge Explorer when it isn't
             // centred yet - the nudge briefly shows the taskbar and flips its icons left/right.
@@ -227,6 +239,12 @@ public partial class MainWindow : Window
     /// <summary>Show the Windows taskbar again (also used by the crash handler).</summary>
     public static void RestoreTaskbar(AppSettings settings)
     {
+        if (settings.SearchModeRestoreTo is int search)
+        {
+            TaskbarHider.SearchMode = search;
+            settings.SearchModeRestoreTo = null;
+            settings.Save();
+        }
         if (settings.TouchTaskbarRestoreTo is int touch)
         {
             TaskbarHider.TouchTaskbar = touch;

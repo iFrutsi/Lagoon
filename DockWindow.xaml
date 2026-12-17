@@ -67,6 +67,36 @@
                 <Button x:Name="TaskViewButton" Style="{StaticResource DockButton}" ToolTip="Task View" Margin="2,0,0,0">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7C4;" FontSize="17"/>
                 </Button>
+                <!-- Search (Settings > Dock: off by default, an icon, or a search bar). Opens Windows Search. -->
+                <Button x:Name="SearchIconButton" Style="{StaticResource DockButton}" ToolTip="Search" Margin="2,0,0,0" Visibility="Collapsed">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="16"/>
+                </Button>
+                <!-- one rounded field, the same height as the dock's buttons (no button chip around it) -->
+                <Button x:Name="SearchBarButton" ToolTip="Search" Margin="6,0,2,0" Width="148" Height="34"
+                        VerticalAlignment="Center" Cursor="Hand" Focusable="False" Visibility="Collapsed">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Field" CornerRadius="11" Background="#14FFFFFF" BorderThickness="1" BorderBrush="#1AFFFFFF">
+                                <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,10,0"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Field" Property="Background" Value="{DynamicResource HoverBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Field" Property="Background" Value="{DynamicResource PressBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <!-- what you type in Windows Search shows here (SearchMirror); "Search" when empty -->
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="13"
+                                   Foreground="{DynamicResource FgBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="SearchBarText" Text="Search" FontSize="13" Foreground="{DynamicResource Subtle}"
+                                   Margin="9,0,0,1" VerticalAlignment="Center" MaxWidth="100" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Button>
 
                 <!-- pinned + open apps (built in code). Many apps: the icons shrink to fit (FitApps),
                      and past the smallest size the row scrolls sideways (wheel / swipe). -->

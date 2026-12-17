@@ -13,8 +13,9 @@ public sealed class WinKeyWatcher : IDisposable
 {
     readonly HookThread.HookProc _proc;  // kept alive while hooked
     static readonly Action _showForStart = TaskbarHider.ShowForStart;
+    static readonly Action _cancelStartShow = TaskbarHider.CancelStartShow;
     IntPtr _hook;
-    bool _winDown;
+    bool _winDown, _combo;
 
     public WinKeyWatcher() => _proc = Hook;
 
@@ -41,8 +42,17 @@ public sealed class WinKeyWatcher : IDisposable
             {
                 bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
                 // once per press, not for every auto-repeat while the key is held
-                if (down && !_winDown) HookThread.Post(_showForStart);
+                if (down && !_winDown) { HookThread.Post(_showForStart); _combo = false; }
                 _winDown = down;
+            }
+            // another key while Windows is held (Win+D, Win+Tab, Win+1...): a shortcut, not Start.
+            // Put the taskbar away now instead of leaving it up for the whole Start grace period.
+            // (not keys Lagoon sends itself: the dock's Search button presses Win+S and needs the taskbar up)
+            else if (_winDown && !_combo && (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN)
+                     && (Marshal.ReadInt32(lParam, 8) & 0x10 /*LLKHF_INJECTED*/) == 0)
+            {
+                _combo = true;
+                HookThread.Post(_cancelStartShow);
             }
         }
         return HookThread.CallNextHookEx(_hook, code, wParam, lParam);

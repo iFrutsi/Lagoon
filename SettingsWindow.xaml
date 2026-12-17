@@ -110,6 +110,95 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- dark drop-down list (Windows' default one is light and square) -->
+        <Style x:Key="DarkComboItem" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="10,6" Margin="2,1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#48484A"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0A84FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="DarkCombo" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd" CornerRadius="8" Background="#3A3A3C" Padding="10,6">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10"
+                                                       Foreground="#8E8E93" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#48484A"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" IsHitTestVisible="False"
+                                              Margin="10,6,28,6" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
+                                   Focusable="False" PopupAnimation="Fade">
+                                <Border CornerRadius="10" Background="#2C2C2E" BorderBrush="#3A3A3C" BorderThickness="1"
+                                        Padding="2,4" Margin="0,4,0,0" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- one part of a segmented picker (Off / Icon / Bar) -->
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="12,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#48484A"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="720">
@@ -158,6 +247,29 @@
         <TextBlock Text="Glass is a see-through tint with a soft highlight along its curve, so your wallpaper shows through."
                    TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="2,12,0,0"/>
 
+        <!-- ===== Device ===== -->
+        <TextBlock Text="DEVICE" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="2,24,0,10"/>
+        <Border CornerRadius="12" Background="{StaticResource Panel}" Padding="16,12">
+            <StackPanel>
+                <TextBlock Text="This PC is a" FontSize="14"/>
+                <TextBlock x:Name="DeviceHint" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                <Border Margin="0,8,0,0" HorizontalAlignment="Left" CornerRadius="9" Background="#2C2C2E" Padding="3">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="DeviceAuto" GroupName="device" Style="{StaticResource Segment}" Content="Auto" Checked="Device_Checked"/>
+                        <RadioButton x:Name="DevicePc" GroupName="device" Style="{StaticResource Segment}" Content="PC" Checked="Device_Checked"/>
+                        <RadioButton x:Name="DeviceTouch" GroupName="device" Style="{StaticResource Segment}" Content="Touch" Checked="Device_Checked"/>
+                        <RadioButton x:Name="Device360" GroupName="device" Style="{StaticResource Segment}" Content="360" Checked="Device_Checked"/>
+                    </StackPanel>
+                </Border>
+                <Grid x:Name="DeviceRestart" Margin="0,10,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Restart Lagoon to apply" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    <Button Style="{StaticResource FlatButton}" HorizontalAlignment="Right" Click="Restart_Click">
+                        <TextBlock Text="Restart now" FontSize="13"/>
+                    </Button>
+                </Grid>
+            </StackPanel>
+        </Border>
+
         <!-- ===== Dock ===== -->
         <TextBlock Text="DOCK" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Muted}" Margin="2,24,0,10"/>
         <Border CornerRadius="12" Background="{StaticResource Panel}" Padding="16,12">
@@ -179,6 +291,21 @@
                     </StackPanel>
                     <CheckBox x:Name="HideTaskbarSwitch" Style="{StaticResource Switch}" HorizontalAlignment="Right"
                               VerticalAlignment="Center" Click="Dock_Click"/>
+                </Grid>
+                <Grid Margin="0,12,0,0">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Search" FontSize="14"/>
+                        <TextBlock Text="A search button or a search bar beside Start; opens Windows Search"
+                                   TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                        <Border x:Name="SearchPicker" Margin="0,8,0,0" HorizontalAlignment="Left" CornerRadius="9"
+                                Background="#2C2C2E" Padding="3">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="SearchOff" GroupName="search" Style="{StaticResource Segment}" Content="Off" Checked="Search_Checked"/>
+                                <RadioButton x:Name="SearchIcon" GroupName="search" Style="{StaticResource Segment}" Content="Icon" Checked="Search_Checked"/>
+                                <RadioButton x:Name="SearchBar" GroupName="search" Style="{StaticResource Segment}" Content="Search bar" Checked="Search_Checked"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </StackPanel>
         </Border>
@@ -213,17 +340,20 @@
         <Border CornerRadius="12" Background="{StaticResource Panel}" Padding="16,12">
             <StackPanel>
                 <Grid>
-                    <StackPanel VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,166,0">
                         <TextBlock Text="Weather city" FontSize="14"/>
-                        <TextBlock Text="Only the city name is sent to Open-Meteo" FontSize="12" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="Only the city name is sent to Open-Meteo" FontSize="12" Foreground="{StaticResource Muted}"
+                                   TextWrapping="Wrap"/>
                     </StackPanel>
-                    <TextBox x:Name="WeatherCityBox" Width="150" HorizontalAlignment="Right" VerticalAlignment="Center"
-                             Background="#3A3A3C" Foreground="White" BorderThickness="0" Padding="8,5" CaretBrush="White"
-                             LostFocus="WeatherCity_LostFocus"/>
+                    <Border Width="150" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="8" Background="#3A3A3C">
+                        <TextBox x:Name="WeatherCityBox" Background="Transparent" Foreground="White" BorderThickness="0"
+                                 Padding="8,6" CaretBrush="White" FontSize="13" LostFocus="WeatherCity_LostFocus"/>
+                    </Border>
                 </Grid>
                 <Grid Margin="0,12,0,0">
                     <TextBlock Text="World clock" FontSize="14" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="WorldCityBox" Width="150" HorizontalAlignment="Right" SelectionChanged="WorldCity_Changed"/>
+                    <ComboBox x:Name="WorldCityBox" Style="{StaticResource DarkCombo}" Width="150" HorizontalAlignment="Right"
+                              SelectionChanged="WorldCity_Changed"/>
                 </Grid>
             </StackPanel>
         </Border>
