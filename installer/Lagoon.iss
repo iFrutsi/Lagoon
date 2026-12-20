@@ -1,7 +1,7 @@
 ; Lagoon installer (Inno Setup 6). Build: ISCC.exe installer\Lagoon.iss
 ; Installs for the current user only (no admin prompt) to %LOCALAPPDATA%\Programs\Lagoon.
 
-#define AppVersion "1.1.1"
+#define AppVersion "1.1.2"
 #define Src GetEnv("LOCALAPPDATA") + "\LagoonBuild\dist-build\Lagoon.exe"
 
 [Setup]

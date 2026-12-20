@@ -407,7 +407,11 @@
 
                 <!-- rotation lock + snip | sound (mute) -->
                 <UniformGrid Grid.Row="4" Columns="2">
-                    <ToggleButton x:Name="QRotate" Style="{StaticResource CCSquare}" Content="&#xE7AD;" Margin="0,0,5,0" ToolTip="Rotation lock"/>
+                    <Grid Margin="0,0,5,0">
+                        <ToggleButton x:Name="QRotate" Style="{StaticResource CCSquare}" Content="&#xE7AD;" ToolTip="Rotation lock"/>
+                        <!-- PC mode: no screen to rotate: Mobile hotspot instead -->
+                        <ToggleButton x:Name="QHotspot" Style="{StaticResource CCSquare}" Content="&#xE704;" ToolTip="Mobile hotspot" Visibility="Collapsed"/>
+                    </Grid>
                     <Button x:Name="QSnip" Style="{StaticResource CCSquareButton}" Content="&#xE8C6;" Margin="5,0,0,0" ToolTip="Snip the screen"/>
                 </UniformGrid>
                 <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource Module}" Padding="4">
@@ -460,7 +464,22 @@
                         </StackPanel>
                     </ToggleButton>
                 </Border>
-                <Border Grid.Row="10" Grid.Column="2" Style="{StaticResource Module}" Padding="4">
+                <!-- PC mode: Keep awake in place of battery saver (no sleep, screen stays on) -->
+                <Border x:Name="AwakeModule" Grid.Row="10" Grid.Column="2" Style="{StaticResource Module}" Padding="4" Visibility="Collapsed">
+                    <ToggleButton x:Name="QAwake" Style="{StaticResource CCRow}" ToolTip="Keep the PC awake and the screen on">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource RowDotGreen}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE706;" FontSize="14" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="Keep awake" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="QAwakeSub" FontSize="11.5" Foreground="{DynamicResource Subtle}" TextTrimming="CharacterEllipsis" MaxWidth="96"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ToggleButton>
+                </Border>
+                <Border x:Name="SaverModule" Grid.Row="10" Grid.Column="2" Style="{StaticResource Module}" Padding="4">
                     <ToggleButton x:Name="QSaver" Style="{StaticResource CCRow}" ToolTip="Battery saver">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource RowDotGreen}">
@@ -480,6 +499,9 @@
                     <Button x:Name="QCalc" Style="{StaticResource CCButton}" Width="44" Height="44" FontSize="15" Margin="8,0" Content="&#xE8EF;" ToolTip="Calculator"/>
                     <Button x:Name="QCamera" Style="{StaticResource CCButton}" Width="44" Height="44" FontSize="15" Margin="8,0" Content="&#xE722;" ToolTip="Camera"/>
                     <Button x:Name="QFiles" Style="{StaticResource CCButton}" Width="44" Height="44" FontSize="15" Margin="8,0" Content="&#xE8B7;" ToolTip="File Explorer"/>
+                    <!-- laptop / 360: Keep awake here instead of File Explorer (PC mode has it as a tile) -->
+                    <ToggleButton x:Name="QAwakeShortcut" Style="{StaticResource CCToggle}" Width="44" Height="44" FontSize="15" Margin="8,0"
+                                  Content="&#xE706;" ToolTip="Keep awake" Visibility="Collapsed"/>
                 </StackPanel>
             </Grid>
 

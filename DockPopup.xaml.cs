@@ -257,9 +257,33 @@ public partial class DockPopup : Window
             if (!RotationLock.TrySetLocked(want)) { Open("ms-settings:display"); return; } // no switch: open Display settings
             SyncRotation();
         };
+        // PC mode: Mobile hotspot and Keep awake in place of rotation lock and battery saver
+        if (Device.Effective == DeviceMode.Pc)
+        {
+            QRotate.Visibility = Visibility.Collapsed; QHotspot.Visibility = Visibility.Visible;
+            SaverModule.Visibility = Visibility.Collapsed; AwakeModule.Visibility = Visibility.Visible;
+        }
+        QHotspot.Click += async (_, _) =>
+        {
+            QHotspot.IsEnabled = false; // starting takes a few seconds
+            QHotspot.ToolTip = QHotspot.IsChecked == true ? "Turning on…" : "Turning off…";
+            if (!await Hotspot.Set(QHotspot.IsChecked == true)) Open("ms-settings:network-mobilehotspot"); // refused: show why
+            SyncPcTiles();
+        };
+        QAwake.Click += (_, _) => { KeepAwake.Set(QAwake.IsChecked == true); SyncPcTiles(); };
         QCalc.Click += (_, _) => Open("calc.exe");
         QCamera.Click += (_, _) => Open("microsoft.windows.camera:");
         QFiles.Click += (_, _) => Open("explorer.exe");
+        if (Device.Effective != DeviceMode.Pc)
+        {
+            QFiles.Visibility = Visibility.Collapsed; QAwakeShortcut.Visibility = Visibility.Visible;
+            QAwakeShortcut.IsChecked = KeepAwake.On;
+        }
+        QAwakeShortcut.Click += (_, _) =>
+        {
+            KeepAwake.Set(QAwakeShortcut.IsChecked == true);
+            QAwakeShortcut.ToolTip = KeepAwake.On ? "Keep awake · on (no sleep)" : "Keep awake";
+        };
         QAllSettings.Click += (_, _) => Open("ms-settings:");
 
         // Bluetooth page
@@ -358,12 +382,29 @@ public partial class DockPopup : Window
         QDnd.IsChecked = dnd == true;
         QDndSub.Text = dnd == null ? "Set up in Settings" : dnd == true ? "On" : "Off";
         QDnd.ToolTip = dnd == null ? "Turn on notifications through the notch in Settings" : dnd == true ? "On · notifications wait quietly" : "Off";
+        if (Device.Effective == DeviceMode.Pc) // no battery or rotation to read
+        {
+            QMuteGlyph.Text = c.Muted() ? "\uE74F" : "\uE767";
+            SyncPcTiles();
+            return;
+        }
         var saver = c.BatterySaverOn();
         QSaver.IsEnabled = saver != null;
         QSaver.IsChecked = saver == true;
         QSaverSub.Text = saver == null ? "No battery" : saver == true ? "On" : BatterySaver.PluggedIn ? "Off · plugged in" : "Off";
         QMuteGlyph.Text = c.Muted() ? "" : "";
         SyncRotation();
+    }
+
+    /// <summary>PC mode: hotspot lit when sharing; Keep awake lit while on.</summary>
+    void SyncPcTiles()
+    {
+        var hs = Hotspot.On;
+        QHotspot.IsEnabled = true; // still clickable when unavailable: opens Mobile hotspot settings
+        QHotspot.IsChecked = hs == true;
+        QHotspot.ToolTip = hs == null ? "Mobile hotspot · not available now (click for settings)" : hs == true ? "Mobile hotspot · on" : "Mobile hotspot · off";
+        QAwake.IsChecked = KeepAwake.On;
+        QAwakeSub.Text = KeepAwake.On ? "On · no sleep" : "Off";
     }
 
     /// <summary>White when rotation is locked (like Control Center).</summary>
